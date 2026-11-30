@@ -3357,6 +3357,13 @@
         const words = (final || interim).trim();
         if (words) {
           if (isPriyaSpeaking) {
+            const cleanWords = words.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+            // Echo Gating: If the recognized words are part of what Nisha is speaking, ignore speaker self-echo!
+            if (currentAgentSpokenText && (currentAgentSpokenText.includes(cleanWords) || cleanWords.length <= 2)) {
+              console.log('[EchoGating] Ignored agent speaker self-echo:', words);
+              return;
+            }
+
             console.log('[BargeIn] User vocal interruption:', words);
             stopCurrentSpeech();
             triggerLiveCallBargeIn();
@@ -3713,6 +3720,8 @@
       }
     }
 
+    let currentAgentSpokenText = '';
+
     function playBundledAudio(base64, contentType, fallbackText) {
       if (!base64 || base64.trim().length < 50) {
         if (fallbackText) fallbackToSpeechSynthesis(fallbackText);
@@ -3726,12 +3735,18 @@
       }
 
       isPriyaSpeaking = true;
+      currentAgentSpokenText = (fallbackText || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
       setStopButtonEnabled(true);
-      updateVoiceStatusBar('speaking', '🔊 Nisha Speaking...', 'Speak anytime or press Interrupt to barge-in');
+      updateVoiceStatusBar('speaking', '🔊 Nisha Speaking...', 'Click Interrupt or Spacebar to interrupt');
 
-      // Keep microphone active so vocal barge-in & interruption is detected instantly
-      if (!isRecording && (activeStreamSid || currentLiveStreamSid)) {
-        startMicrophone();
+      // Pause mic during speaker playback to eliminate acoustic self-echo unless earphones mode is active
+      const earphonesMode = document.getElementById('earphones-mode-toggle')?.checked ?? false;
+      if (!earphonesMode) {
+        pauseMicrophone();
+      } else {
+        if (!isRecording && (activeStreamSid || currentLiveStreamSid)) {
+          startMicrophone();
+        }
       }
 
       try {
@@ -3745,12 +3760,14 @@
           activeAudio = null;
           isPriyaSpeaking = false;
           setStopButtonEnabled(false);
+          currentAgentSpokenText = '';
           resumeListeningIfReady();
         };
 
         activeAudio.onerror = (e) => {
           activeAudio = null;
           setStopButtonEnabled(false);
+          currentAgentSpokenText = '';
           if (fallbackText) fallbackToSpeechSynthesis(fallbackText);
           else {
             isPriyaSpeaking = false;
@@ -3763,26 +3780,30 @@
           playPromise.catch(e => {
             showAutoplayUnblockButton(audioUrl);
             isPriyaSpeaking = false;
+            currentAgentSpokenText = '';
             resumeListeningIfReady();
           });
         }
       } catch (err) {
         isPriyaSpeaking = false;
+        currentAgentSpokenText = '';
         resumeListeningIfReady();
       }
     }
 
     function resumeListeningIfReady() {
       isPriyaSpeaking = false;
+      currentAgentSpokenText = '';
+      const sid = activeStreamSid || currentLiveStreamSid;
       const handsFree = document.getElementById('hands-free-toggle')?.checked ?? true;
-      if (activeStreamSid && handsFree) {
+      if (sid && handsFree) {
         updateVoiceStatusBar('listening', '🎙️ Listening to you...', 'Speak naturally — auto-sends when you pause');
         setTimeout(() => {
-          if (activeStreamSid && !isPriyaSpeaking) {
+          if ((activeStreamSid || currentLiveStreamSid) && !isPriyaSpeaking) {
             startMicrophone();
           }
-        }, 200);
-      } else if (activeStreamSid) {
+        }, 150);
+      } else if (sid) {
         updateVoiceStatusBar('idle', 'Your Turn', 'Click mic to speak or click a question prompt');
       }
     }
