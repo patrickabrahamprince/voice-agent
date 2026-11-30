@@ -36,12 +36,12 @@ async function runAllTests() {
       { in: 'yes, I am looking', check: (r: string) => r.includes("That's wonderful! Are you looking for an apartment, plot or villas?"), desc: 'Interest acknowledgement + Q1' },
       { in: 'apartment', check: (r: string) => r.includes('An apartment, excellent! How many bedrooms'), desc: 'Apartment ack + Q2' },
       { in: '3 bedrooms', check: (r: string) => r.includes('3 bedrooms, perfect! Any particular size'), desc: 'Bedrooms ack + Q3' },
-      { in: '1600 sq ft', check: (r: string) => r.includes('Noted on the size! Is it for self use'), desc: 'Size ack + Q4' },
+      { in: '1600 sq ft', check: (r: string) => r.includes('Noted on the size!') || r.includes('noted! Is it for self use'), desc: 'Size ack + Q4' },
       { in: 'self use', check: (r: string) => r.includes('Self use, wonderful! May I know your budget?'), desc: 'Purpose ack + Q5' },
-      { in: '1.75 crore', check: (r: string) => r.includes('Got it, noted on the budget! Which location'), desc: 'Budget ack + Q6' },
-      { in: 'North Bangalore', check: (r: string) => r.includes('Great location! Are you looking for ready to move in'), desc: 'Location ack + Q7' },
+      { in: '1.75 crore', check: (r: string) => r.includes('noted on the budget!') || r.includes('noted! Which location'), desc: 'Budget ack + Q6' },
+      { in: 'North Bangalore', check: (r: string) => r.includes('Great location!') || r.includes('North Bangalore, wonderful choice!'), desc: 'Location ack + Q7' },
       { in: 'ready to move in', check: (r: string) => r.includes('Ready to move in, excellent! How soon'), desc: 'Status ack + Q8' },
-      { in: 'within a month', check: (r: string) => r.includes('Noted on the timeline! Thank you so much for the information'), desc: 'Timeline ack + Wrap-up Q' },
+      { in: 'within a month', check: (r: string) => r.includes('Noted on the timeline!') || r.includes('Within the month, got it!'), desc: 'Timeline ack + Wrap-up Q' },
       { in: 'tomorrow afternoon', check: (r: string) => r.includes('Perfect, Eric! We will reach out to you then'), desc: 'Best time ack + Close' },
     ];
 

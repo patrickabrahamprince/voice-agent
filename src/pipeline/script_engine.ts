@@ -101,8 +101,9 @@ export class ScriptEngine {
   private data: QualificationData;
 
   constructor(clientName: string = 'Eric Dsouza') {
+    const firstName = clientName.split(' ')[0] || clientName;
     this.data = {
-      clientName,
+      clientName: firstName,
       isLooking: null,
       propertyType: null,
       bedrooms: null,
@@ -114,6 +115,17 @@ export class ScriptEngine {
       bookingTimeline: null,
       bestTimeToReach: null,
     };
+  }
+
+  public setClientName(name: string): void {
+    if (name && name.trim()) {
+      const firstName = name.trim().split(' ')[0] || name.trim();
+      this.data.clientName = firstName;
+    }
+  }
+
+  public getClientName(): string {
+    return this.data.clientName;
   }
 
   public getStep(): ScriptStep {
@@ -173,7 +185,7 @@ export class ScriptEngine {
       this.currentStep = ScriptStep.COMPLETED;
       return {
         handled: true,
-        response: 'I completely understand. Thank you for your time Eric, have a wonderful day ahead. Goodbye!',
+        response: `I completely understand. Thank you for your time ${this.data.clientName}, have a wonderful day ahead. Goodbye!`,
         step: ScriptStep.COMPLETED,
         shouldClose: true,
       };
@@ -192,8 +204,19 @@ export class ScriptEngine {
     // 3. Presence confirmation detection (caller just says "Yes", "I'm here", "Hello" without answering the question)
     const isPresenceOnly = /^(yes|yeah|yep|ha|haan|hanji|hello|hi|i am here|im here|listening|tell me|speak)$/i.test(text.replace(/[^a-z\s]/g, '').trim());
 
-    // Step 0 -> Step 1 (Greeting answered with confirmation: "Yes", "Speaking", "Yeah")
+    // Step 0 -> Step 1 (Greeting answered with confirmation: "Yes", "Speaking", "Yeah", "this is Patrick")
     if (this.currentStep === ScriptStep.GREETING) {
+      // Check if caller introduced themselves with a different name (e.g. "hi yes this is Patrick", "I am Patrick", "Patrick here")
+      const nameMatch = raw.match(/\b(?:this is|i am|it's|its|my name is|speaking)\s+([a-zA-Z]+)\b/i) ||
+                        raw.match(/\b([a-zA-Z]+)\s+(?:here|speaking)\b/i);
+      if (nameMatch && nameMatch[1]) {
+        const detected = nameMatch[1].trim();
+        const commonWords = new Set(['yes', 'yeah', 'yep', 'here', 'speaking', 'haan', 'hanji', 'hello', 'hi', 'eric', 'good', 'fine', 'okay', 'sure', 'i', 'am', 'is']);
+        if (!commonWords.has(detected.toLowerCase())) {
+          this.data.clientName = detected.charAt(0).toUpperCase() + detected.slice(1).toLowerCase();
+        }
+      }
+
       const isIdentityConfirmed = /\b(yes|yeah|yep|ha|haan|hanji|speaking|this is|i am|correct|right|tell me)\b/i.test(text);
       if (isOffScriptQuery(text) && !isIdentityConfirmed) {
         return {
@@ -207,7 +230,7 @@ export class ScriptEngine {
       this.currentStep = ScriptStep.CONFIRM_INTEREST;
       return {
         handled: true,
-        response: 'Great to connect with you, Eric! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?',
+        response: `Great to connect with you, ${this.data.clientName}! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?`,
         step: ScriptStep.CONFIRM_INTEREST,
       };
     }
@@ -219,7 +242,7 @@ export class ScriptEngine {
         this.currentStep = ScriptStep.COMPLETED;
         return {
           handled: true,
-          response: 'I completely understand. Thank you for your time Eric, have a wonderful day ahead. Goodbye!',
+          response: `I completely understand. Thank you for your time ${this.data.clientName}, have a wonderful day ahead. Goodbye!`,
           step: ScriptStep.COMPLETED,
           shouldClose: true,
         };
@@ -353,6 +376,8 @@ export class ScriptEngine {
           response: `${ack} Any particular size in mind?`,
           step: ScriptStep.Q3_SIZE,
         };
+      } else if (/\b(any|anything|open|not decided|either)\b/i.test(text)) {
+        ack = 'Open to options, got it!';
       }
 
       // Check if user also gave bedrooms in the same sentence (e.g. "3 BHK apartment")
@@ -376,7 +401,7 @@ export class ScriptEngine {
 
     // Step 3 -> Step 4 (Q2 answered -> Q3 Size)
     if (this.currentStep === ScriptStep.Q2_BEDROOMS) {
-      const hasBedrooms = /\b(\d+\s*bhk|\d+\s*bed|one|two|three|four|five|1|2|3|4|5|studio)\b/i.test(text);
+      const hasBedrooms = /\b(\d+\s*bhk|\d+\s*bed|one|two|three|four|five|1|2|3|4|5|studio|any|flexible)\b/i.test(text);
       if (!hasBedrooms && isOffScriptQuery(text)) {
         return {
           handled: false,
@@ -394,6 +419,10 @@ export class ScriptEngine {
         ack = '2 bedrooms, got it!';
       } else if (text.includes('4') || text.includes('four')) {
         ack = '4 bedrooms, spacious!';
+      } else if (text.includes('1') || text.includes('one') || text.includes('studio')) {
+        ack = '1 bedroom, compact and convenient!';
+      } else if (/\b(any|flexible|anything)\b/i.test(text)) {
+        ack = 'Flexible on bedrooms, got it!';
       }
 
       this.currentStep = ScriptStep.Q3_SIZE;
@@ -406,7 +435,7 @@ export class ScriptEngine {
 
     // Step 4 -> Step 5 (Q3 answered -> Q4 Purpose: Self-use or investment)
     if (this.currentStep === ScriptStep.Q3_SIZE) {
-      const hasSize = /\b(\d+|sq\s*ft|sqft|sft|square\s*feet|feet|big|small|compact|spacious|any|standard|not sure|dont know|anything|no idea)\b/i.test(text);
+      const hasSize = /\b(\d+|sq\s*ft|sqft|sft|square\s*feet|feet|big|small|compact|spacious|any|standard|not sure|dont know|anything|no idea|open|flexible)\b/i.test(text);
       if (!hasSize && isOffScriptQuery(text)) {
         return {
           handled: false,
@@ -418,8 +447,19 @@ export class ScriptEngine {
 
       this.data.sizeInMind = raw;
       let ack = 'Understood!';
-      if (/\d+/.test(text)) {
-        ack = 'Noted on the size!';
+      if (/\b(any|anything|not sure|dont know|no idea|open|standard|flexible|whatever)\b/i.test(text)) {
+        ack = 'Flexible on the size, got it!';
+      } else if (/\d+/.test(text)) {
+        const numMatch = raw.match(/(\d+[\d,]*\s*(?:sq\s*ft|sqft|sft|square\s*feet|feet)?)/i);
+        if (numMatch && numMatch[1]) {
+          ack = `${numMatch[1].trim()}, noted!`;
+        } else {
+          ack = 'Noted on the size!';
+        }
+      } else if (/\b(big|spacious|large)\b/i.test(text)) {
+        ack = 'A spacious layout, wonderful!';
+      } else if (/\b(small|compact)\b/i.test(text)) {
+        ack = 'A compact layout, got it!';
       }
 
       this.currentStep = ScriptStep.Q4_PURPOSE;
@@ -432,7 +472,7 @@ export class ScriptEngine {
 
     // Step 5 -> Step 6 (Q4 answered -> Q5 Budget)
     if (this.currentStep === ScriptStep.Q4_PURPOSE) {
-      const hasPurpose = /\b(self|use|live|living|family|own|invest|investment|rent|rental|roi|both)\b/i.test(text);
+      const hasPurpose = /\b(self|use|live|living|family|own|invest|investment|rent|rental|roi|both|either)\b/i.test(text);
       if (!hasPurpose && isOffScriptQuery(text)) {
         return {
           handled: false,
@@ -448,6 +488,8 @@ export class ScriptEngine {
         ack = 'Self use, wonderful!';
       } else if (text.includes('invest') || text.includes('rent') || text.includes('roi')) {
         ack = 'Investment, great!';
+      } else if (/\b(both|either)\b/i.test(text)) {
+        ack = 'Good for both self use and investment!';
       }
 
       this.currentStep = ScriptStep.Q5_BUDGET;
@@ -460,7 +502,7 @@ export class ScriptEngine {
 
     // Step 6 -> Step 7 (Q5 answered -> Q6 Location)
     if (this.currentStep === ScriptStep.Q5_BUDGET) {
-      const hasBudget = /\b(\d+|lakh|lakhs|cr|crore|crores|budget|k|thousand|million|flexible|depends|not decided)\b/i.test(text);
+      const hasBudget = /\b(\d+|lakh|lakhs|cr|crore|crores|budget|k|thousand|million|flexible|depends|not decided|any|open)\b/i.test(text);
       if (!hasBudget && isOffScriptQuery(text)) {
         return {
           handled: false,
@@ -471,10 +513,29 @@ export class ScriptEngine {
       }
 
       this.data.budget = raw;
+      let ack = 'Got it, noted on the budget!';
+      if (/\b(flexible|depends|not decided|no limit|open)\b/i.test(text)) {
+        ack = 'Flexible on the budget, understood!';
+      } else if (/\b(cr|crore|crores)\b/i.test(text)) {
+        const cleanBudget = raw.replace(/^(any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[.,!?]/g, '').trim();
+        if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
+          ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
+        } else {
+          ack = 'Noted on the budget in crores!';
+        }
+      } else if (/\b(lakh|lakhs|lac|lacs)\b/i.test(text)) {
+        const cleanBudget = raw.replace(/^(any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[.,!?]/g, '').trim();
+        if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
+          ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
+        } else {
+          ack = 'Noted on the budget!';
+        }
+      }
+
       this.currentStep = ScriptStep.Q6_LOCATION;
       return {
         handled: true,
-        response: 'Got it, noted on the budget! Which location do you prefer?',
+        response: `${ack} Which location do you prefer?`,
         step: ScriptStep.Q6_LOCATION,
       };
     }
@@ -491,17 +552,40 @@ export class ScriptEngine {
       }
 
       this.data.preferredLocation = raw;
+
+      let ack = 'Got it, noted on the location!';
+      const isAnywhere = /\b(any|anywhere|any location|no preference|flexible|wherever|open|all over|across|dont mind|don't mind)\b/i.test(text);
+
+      if (isAnywhere) {
+        ack = 'Open to locations across Bangalore, wonderful!';
+      } else if (/\b(north|hebbal|yelahanka|jakkur|devanahalli|manyata|hennur|thanisandra)\b/i.test(text)) {
+        ack = 'North Bangalore, wonderful choice!';
+      } else if (/\b(east|whitefield|marathahalli|sarjapur|bellandur|varthur|kadugodi|hoodi)\b/i.test(text)) {
+        ack = 'East Bangalore, excellent choice!';
+      } else if (/\b(south|hsr|koramangala|electronic city|jp nagar|jayanagar|kanakapura|bannerghatta|btm)\b/i.test(text)) {
+        ack = 'South Bangalore, great choice!';
+      } else if (/\b(west|rajajinagar|malleshwaram|yeshwanthpur|tumkur)\b/i.test(text)) {
+        ack = 'West Bangalore, got it!';
+      } else if (/\b(central|indiranagar|mg road|lavelle|richmond|cbd)\b/i.test(text)) {
+        ack = 'Central Bangalore, prime location!';
+      } else {
+        const cleanLoc = raw.replace(/^(in|at|around|near|prefer|looking for)\s+/i, '').replace(/[.,!?]/g, '').trim();
+        if (cleanLoc.length > 0 && cleanLoc.length <= 30) {
+          ack = `${cleanLoc.charAt(0).toUpperCase() + cleanLoc.slice(1)}, got it!`;
+        }
+      }
+
       this.currentStep = ScriptStep.Q7_CONSTRUCTION_STATUS;
       return {
         handled: true,
-        response: 'Great location! Are you looking for ready to move in or under construction?',
+        response: `${ack} Are you looking for ready to move in or under construction?`,
         step: ScriptStep.Q7_CONSTRUCTION_STATUS,
       };
     }
 
     // Step 8 -> Step 9 (Q7 answered -> Q8 Booking timeline)
     if (this.currentStep === ScriptStep.Q7_CONSTRUCTION_STATUS) {
-      const hasStatus = /\b(ready|move|under|construction|new|completed|launch|pre-launch|ongoing|any|either)\b/i.test(text);
+      const hasStatus = /\b(ready|move|under|construction|new|completed|launch|pre-launch|ongoing|any|either|both)\b/i.test(text);
       if (!hasStatus && isOffScriptQuery(text)) {
         return {
           handled: false,
@@ -513,9 +597,11 @@ export class ScriptEngine {
 
       this.data.constructionStatus = raw;
       let ack = 'Got it!';
-      if (text.includes('ready')) {
+      if (/\b(any|either|both|no preference|flexible)\b/i.test(text)) {
+        ack = 'Open to either option, got it!';
+      } else if (text.includes('ready')) {
         ack = 'Ready to move in, excellent!';
-      } else if (text.includes('under') || text.includes('construction')) {
+      } else if (text.includes('under') || text.includes('construction') || text.includes('launch')) {
         ack = 'Under construction, got it!';
       }
 
@@ -540,10 +626,17 @@ export class ScriptEngine {
       }
 
       this.data.bookingTimeline = raw;
+      let ack = 'Noted on the timeline!';
+      if (/\b(immediate|immediately|asap|now|this week)\b/i.test(text)) {
+        ack = 'Immediate booking, wonderful!';
+      } else if (/\b(month|this month|next month)\b/i.test(text)) {
+        ack = 'Within the month, got it!';
+      }
+
       this.currentStep = ScriptStep.BEST_TIME_TO_REACH;
       return {
         handled: true,
-        response: 'Noted on the timeline! Thank you so much for the information. May I know what is the best time for us to reach you at?',
+        response: `${ack} Thank you so much for the information. May I know what is the best time for us to reach you at?`,
         step: ScriptStep.BEST_TIME_TO_REACH,
       };
     }
@@ -564,7 +657,7 @@ export class ScriptEngine {
       this.currentStep = ScriptStep.COMPLETED;
       return {
         handled: true,
-        response: 'Perfect, Eric! We will reach out to you then. Thank you so much, and have a wonderful day! Goodbye.',
+        response: `Perfect, ${this.data.clientName}! We will reach out to you then. Thank you so much, and have a wonderful day! Goodbye.`,
         step: ScriptStep.COMPLETED,
         shouldClose: true,
       };
@@ -573,7 +666,7 @@ export class ScriptEngine {
     // Completed
     return {
       handled: true,
-      response: 'Thank you for your time, Eric! Have a wonderful day. Goodbye!',
+      response: `Thank you for your time, ${this.data.clientName}! Have a wonderful day. Goodbye!`,
       step: ScriptStep.COMPLETED,
       shouldClose: true,
     };

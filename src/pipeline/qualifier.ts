@@ -50,6 +50,12 @@ export class QualificationEngine {
     this.persona = persona;
   }
 
+  public setCallerName(name: string): void {
+    if (name && name.trim()) {
+      this.state.callerName = name.trim();
+    }
+  }
+
   public getState(): LeadQualificationState {
     return { ...this.state };
   }

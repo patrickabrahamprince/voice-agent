@@ -31,7 +31,7 @@ export function isTransferIntent(text: string): boolean {
 
   return (
     lower.includes('[transfer_to_human]') ||
-    /\b(talk to (a |the )?(human|real human|person|real person|manager|executive|dylan)|speak (to|with) (a |the )?(human|real human|person|real person|manager|executive|dylan)|connect me (to|with) (a |the )?(human|person|manager|executive|dylan)|transfer (the call|this call|me|to human|to person|to dylan)|put me through to (a |the )?(human|executive|manager|dylan)|human se baat|executive se baat|dylan se baat)\b/i.test(lower)
+    /\b(talk to (a |the )?(human|real human|person|real person|manager|executive|dylan)|speak (to|with) (a |the )?(human|real human|person|real person|manager|executive|dylan)|connect me (to|with) (a |the )?(human|person|manager|executive|dylan)|transfer (the call|this call|me|to human|to person|to dylan)|put me through to (a |the )?(human|executive|manager|dylan)|human se baat|executive se baat|manager se baat|dylan se baat)\b/i.test(lower)
   );
 }
 

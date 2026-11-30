@@ -72,6 +72,7 @@ export class VoiceSession {
   private interruptChunks: Buffer[] = [];
   private silenceTimer: NodeJS.Timeout | null = null;
   private deadAirTimer: NodeJS.Timeout | null = null;
+  private deadAirCloseTimer: NodeJS.Timeout | null = null;
   private deadAirPromptCount: number = 0;
   private stagedTranscript: string = '';
   private fallbackUtteranceTimer: NodeJS.Timeout | null = null;
@@ -810,6 +811,10 @@ export class VoiceSession {
   public async processCallerUtterance(callerText: string): Promise<string> {
     if (!callerText || !callerText.trim()) return '';
 
+    // Immediately cancel any pending dead-air timers and reset silence prompt count
+    this.clearDeadAirTimer();
+    this.deadAirPromptCount = 0;
+
     if (this.isProcessingUtterance) {
       console.log(`[Session] Queuing caller utterance while busy: "${callerText.slice(0, 40)}"`);
       this.pendingUtterance = callerText;
@@ -878,7 +883,8 @@ export class VoiceSession {
 
       if (isDncOrNotInterested) {
         console.log(`[Session] Caller requested opt-out / DNC at ${callDuration}s: "${cleanedText}". Ending call politely.`);
-        const politeExit = "I completely understand. Thank you for your time Eric, have a wonderful day ahead. Goodbye!";
+        const clientName = this.scriptEngine.getClientName() || 'Eric';
+        const politeExit = `I completely understand. Thank you for your time ${clientName}, have a wonderful day ahead. Goodbye!`;
         this.conversationHistory.push({ role: 'user', content: cleanedText });
         this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
         await this.speakText(politeExit);
@@ -929,6 +935,10 @@ export class VoiceSession {
         const qualifier = activeQualifiers.get(qualifierKey);
         if (qualifier) {
           qualifier.extractEntities(cleanedText);
+          const engineName = this.scriptEngine.getClientName();
+          if (engineName && engineName !== 'Eric' && engineName !== 'Eric Dsouza') {
+            qualifier.setCallerName(engineName);
+          }
           const state = qualifier.getState();
           callEventsBroadcaster.broadcast({
             type: 'lead_update',
@@ -1101,7 +1111,7 @@ export class VoiceSession {
 
     // Calculate when the agent will actually finish speaking on the PBX
     const timeUntilAgentDone = Math.max(0, this.agentSpeakingUntil - Date.now());
-    const silenceTimeoutMs = timeUntilAgentDone + 8000; // 8.0 seconds after agent finishes speaking
+    const silenceTimeoutMs = timeUntilAgentDone + 12000; // 12.0 seconds after agent finishes speaking
 
     this.deadAirTimer = setTimeout(async () => {
       if (
@@ -1121,35 +1131,41 @@ export class VoiceSession {
       this.deadAirPromptCount++;
       console.log(`[DeadAir Timer] Silence detected. Triggering prompt #${this.deadAirPromptCount}...`);
 
+      const clientName = this.scriptEngine.getClientName() || 'Eric';
+
       if (this.deadAirPromptCount === 1) {
-        const prompt = "Hello Eric, are you still with me?";
+        const prompt = `Hello ${clientName}, are you still with me?`;
 
         this.conversationHistory.push({ role: 'assistant', content: prompt });
         this.fullTranscriptLines.push(`${this.agentName}: ${prompt}`);
         await this.speakText(prompt);
         this.armDeadAirTimer();
       } else if (this.deadAirPromptCount >= 2) {
-        const farewell = "I seem to be having trouble hearing you. Thank you for your time, Eric. Have a wonderful day ahead! Goodbye.";
+        const farewell = `I seem to be having trouble hearing you. Thank you for your time, ${clientName}. Have a wonderful day ahead! Goodbye.`;
 
         this.conversationHistory.push({ role: 'assistant', content: farewell });
         this.fullTranscriptLines.push(`${this.agentName}: ${farewell}`);
         await this.speakText(farewell);
 
         const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 500);
-        setTimeout(async () => {
-          await this.closeSession('Dead Air (Caller silent for >15s)', 'Timeout', 'TIMEOUT');
+        this.deadAirCloseTimer = setTimeout(async () => {
+          await this.closeSession('Dead Air (Caller silent for >20s)', 'Timeout', 'TIMEOUT');
         }, waitMs);
       }
     }, silenceTimeoutMs);
   }
 
   /**
-   * Cancels any pending dead-air re-engagement timer.
+   * Cancels any pending dead-air re-engagement timer or farewell termination timer.
    */
   private clearDeadAirTimer(): void {
     if (this.deadAirTimer) {
       clearTimeout(this.deadAirTimer);
       this.deadAirTimer = null;
+    }
+    if (this.deadAirCloseTimer) {
+      clearTimeout(this.deadAirCloseTimer);
+      this.deadAirCloseTimer = null;
     }
   }
 
