@@ -764,6 +764,13 @@ export class VoiceSession {
       },
     });
 
+    // In simulated calls, skip heavy 8kHz mulaw synthesis over the dummy socket!
+    // The browser receives high-fidelity neural audio directly via HTTP response.
+    if (this.streamSid.startsWith('sim_')) {
+      this.isSynthesizingSpeech = false;
+      return;
+    }
+
     try {
       if (this.speechAbortController) {
         this.speechAbortController.abort();

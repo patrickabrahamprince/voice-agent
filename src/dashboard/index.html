@@ -3003,6 +3003,7 @@
       const text = input ? input.value.trim() : '';
       if (!text) return;
       input.value = '';
+      stopCurrentSpeech();
 
       const sid = activeStreamSid || currentLiveStreamSid;
       if (!sid) {
@@ -3047,6 +3048,8 @@
         }).catch(() => {});
       }
       stopCurrentSpeech();
+      startMicrophone();
+      updateVoiceStatusBar('listening', '⚡ Interrupted — Listening to you...', 'Agent speech halted. Mic ready.');
     }
 
     async function endLiveOrSimCall() {
@@ -3354,24 +3357,23 @@
         const words = (final || interim).trim();
         if (words) {
           if (isPriyaSpeaking) {
-            const earphonesMode = document.getElementById('earphones-mode-toggle')?.checked ?? false;
-            if (!earphonesMode) return;
-            if (words.split(/\s+/).length >= 2) {
-              triggerBargeIn();
-            }
-            return;
+            console.log('[BargeIn] User vocal interruption:', words);
+            stopCurrentSpeech();
+            triggerLiveCallBargeIn();
           }
 
           currentUtteranceBuffer = words;
           const input = document.getElementById('caller-input');
           if (input) input.value = words;
+          const liveInput = document.getElementById('live-caller-input');
+          if (liveInput) liveInput.value = words;
 
           updateVoiceStatusBar('listening', '🎙️ Hearing: "' + words + '"', 'Listening... auto-sends when you pause');
 
           if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
           speechSilenceTimer = setTimeout(() => {
             dispatchRecordedUtterance();
-          }, 480);
+          }, 400);
         }
       };
 
@@ -3468,16 +3470,25 @@
       }
 
       const input = document.getElementById('caller-input');
-      const text = (currentUtteranceBuffer || (input ? input.value : '')).trim();
+      const liveInput = document.getElementById('live-caller-input');
+      const text = (currentUtteranceBuffer || (input ? input.value : '') || (liveInput ? liveInput.value : '')).trim();
       currentUtteranceBuffer = '';
 
-      if (!text || !activeStreamSid || isDispatching) return;
+      const sid = activeStreamSid || currentLiveStreamSid;
+      if (!text || !sid) return;
+
+      // If an existing utterance is dispatching, abort it so the new interruption turn takes priority!
+      if (isDispatching && activeUtteranceController) {
+        try { activeUtteranceController.abort(); } catch (e) {}
+        activeUtteranceController = null;
+        isDispatching = false;
+      }
 
       isDispatching = true;
       if (input) input.value = '';
+      if (liveInput) liveInput.value = '';
 
-      pauseMicrophone();
-      updateVoiceStatusBar('thinking', '⚡ Priya Thinking...', 'Groq Qwen generating conversational response...');
+      updateVoiceStatusBar('thinking', '⚡ Nisha Prasad Assisting...', 'Processing response...');
 
       try {
         await sendUtterance(text);
@@ -3715,13 +3726,13 @@
       }
 
       isPriyaSpeaking = true;
-      const earphonesMode = document.getElementById('earphones-mode-toggle')?.checked ?? false;
-      if (!earphonesMode) {
-        pauseMicrophone();
-      } else {
-        if (!isRecording && activeStreamSid) startMicrophone();
+      setStopButtonEnabled(true);
+      updateVoiceStatusBar('speaking', '🔊 Nisha Speaking...', 'Speak anytime or press Interrupt to barge-in');
+
+      // Keep microphone active so vocal barge-in & interruption is detected instantly
+      if (!isRecording && (activeStreamSid || currentLiveStreamSid)) {
+        startMicrophone();
       }
-      updateVoiceStatusBar('speaking', '🔊 Priya Speaking...', 'Press Stop Audio to interrupt');
 
       try {
         const audioUrl = base64ToAudioUrl(base64, contentType || 'audio/wav');
@@ -4147,9 +4158,11 @@
 
     async function sendCustomUtterance() {
       const input = document.getElementById('caller-input');
-      const text = input.value.trim();
-      if (!text || !activeStreamSid) return;
-      input.value = '';
+      const text = input ? input.value.trim() : '';
+      const sid = activeStreamSid || currentLiveStreamSid;
+      if (!text || !sid) return;
+      if (input) input.value = '';
+      stopCurrentSpeech();
       await sendUtterance(text);
     }
 
@@ -4162,8 +4175,18 @@
       }
     }
 
+    let activeUtteranceController = null;
+
     async function sendUtterance(text) {
       if (window.speechSynthesis) window.speechSynthesis.cancel();
+
+      // If an existing utterance request is in flight, abort it cleanly so new turn takes priority!
+      if (activeUtteranceController) {
+        try { activeUtteranceController.abort(); } catch (e) {}
+        activeUtteranceController = null;
+      }
+      activeUtteranceController = new AbortController();
+      const signal = activeUtteranceController.signal;
 
       clientDialogueHistory.push({ role: 'user', content: text });
 
@@ -4187,28 +4210,31 @@
 
       // Thinking indicator
       const tempId = 'thinking-' + Date.now();
-      box.innerHTML += `
-        <div id="${tempId}" style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-muted); padding: 4px 0;">
-          <span style="width: 6px; height: 6px; border-radius: 50%; background: var(--accent-blue); animation: pulse 1s infinite;"></span>
-          Nisha Prasad is listening & assisting...
-        </div>
-      `;
-      box.scrollTop = box.scrollHeight;
+      if (box) {
+        box.innerHTML += `
+          <div id="${tempId}" style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-muted); padding: 4px 0;">
+            <span style="width: 6px; height: 6px; border-radius: 50%; background: var(--accent-blue); animation: pulse 1s infinite;"></span>
+            Nisha Prasad is listening & assisting...
+          </div>
+        `;
+        box.scrollTop = box.scrollHeight;
+      }
 
       try {
         const audioEnabled = isAudioActive();
+        const sid = activeStreamSid || currentLiveStreamSid;
         const res = await fetch('/api/simulator/utterance', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ 
-            streamSid: activeStreamSid, 
+            streamSid: sid, 
             text,
             voice: selectedNeuralVoiceId || 'ishita',
             includeAudio: audioEnabled,
             enableSarvam: isSarvamActive(),
             history: clientDialogueHistory
           }),
-          signal: AbortSignal.timeout(25000)
+          signal: signal
         });
         const data = await res.json();
 
@@ -4250,29 +4276,42 @@
             resumeListeningIfReady();
           }
         } else {
-          box.innerHTML += `
-            <div class="bubble-wrapper agent">
-              <span class="bubble-sender-tag" style="color: var(--accent-rose);">System Notice</span>
-              <div class="bubble-card" style="border: 1px solid #FECACA; background: #FEF2F2; color: #991B1B;">
-                ${data.error || 'Response took longer than usual. Please retry.'}
+          if (box) {
+            box.innerHTML += `
+              <div class="bubble-wrapper agent">
+                <span class="bubble-sender-tag" style="color: var(--accent-rose);">System Notice</span>
+                <div class="bubble-card" style="border: 1px solid #FECACA; background: #FEF2F2; color: #991B1B;">
+                  ${data.error || 'Response took longer than usual. Please retry.'}
+                </div>
               </div>
-            </div>
-          `;
+            `;
+          }
           resumeListeningIfReady();
         }
       } catch (err) {
+        if (err.name === 'AbortError') {
+          console.log('[Simulator] In-flight utterance aborted by caller interruption.');
+          return;
+        }
         console.warn('Utterance communication error:', err);
         const el = document.getElementById(tempId);
         if (el) el.remove();
-        box.innerHTML += `
-          <div class="bubble-wrapper agent">
-            <span class="bubble-sender-tag" style="color: var(--accent-rose);">Notice</span>
-            <div class="bubble-card" style="border: 1px solid #FECACA; background: #FEF2F2; color: #991B1B;">
-              Network timed out. Click any prompt chip below to try again.
+        if (box) {
+          box.innerHTML += `
+            <div class="bubble-wrapper agent">
+              <span class="bubble-sender-tag" style="color: var(--accent-rose);">Notice</span>
+              <div class="bubble-card" style="border: 1px solid #FECACA; background: #FEF2F2; color: #991B1B;">
+                Network timed out. Click any prompt chip below to try again.
+              </div>
             </div>
-          </div>
-        `;
+          `;
+        }
         resumeListeningIfReady();
+      } finally {
+        isDispatching = false;
+        activeUtteranceController = null;
+        const thinkingEls = document.querySelectorAll('[id^="thinking-"]');
+        thinkingEls.forEach(el => el.remove());
       }
 
       loadData();
@@ -4297,34 +4336,46 @@
       isPriyaSpeaking = false;
       setStopButtonEnabled(false);
 
+      if (activeUtteranceController) {
+        try { activeUtteranceController.abort(); } catch (e) {}
+        activeUtteranceController = null;
+      }
+      isDispatching = false;
+      const thinkingEls = document.querySelectorAll('[id^="thinking-"]');
+      thinkingEls.forEach(el => el.remove());
+
       const previewBtnText = document.getElementById('preview-btn-text');
       if (previewBtnText) previewBtnText.innerHTML = '▶ Test Voice Preview';
 
       updateVoiceStatusBar('idle', 'Audio Stopped', 'Voice playback halted. Mic ready.');
 
-      if (activeStreamSid) {
+      const sid = activeStreamSid || currentLiveStreamSid;
+      if (sid) {
         fetch('/api/simulator/barge-in', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ streamSid: activeStreamSid })
+          body: JSON.stringify({ streamSid: sid })
         }).catch(() => {});
       }
       resumeListeningIfReady();
     }
 
     async function triggerBargeIn() {
-      if (!activeStreamSid) return;
+      const sid = activeStreamSid || currentLiveStreamSid;
+      if (!sid) return;
       stopCurrentSpeech();
 
-      updateVoiceStatusBar('listening', '⚡ Interrupted — Listening to you...', 'PBX audio cleared (<50ms barge-in)');
+      updateVoiceStatusBar('listening', '⚡ Interrupted — Listening to you...', 'Agent halted (<50ms barge-in)');
 
       const box = document.getElementById('dialogue-box');
-      box.innerHTML += `
-        <div style="font-family: var(--font-mono); font-size: 11.5px; color: #B45309; text-align: center; padding: 7px 12px; background: #FEF3C7; border-radius: 6px; border: 1px solid #FCD34D;">
-          ⚡ [Barge-In Interruption]: PBX audio buffer cleared (&lt;50ms). Priya is listening.
-        </div>
-      `;
-      box.scrollTop = box.scrollHeight;
+      if (box) {
+        box.innerHTML += `
+          <div style="font-family: var(--font-mono); font-size: 11.5px; color: #B45309; text-align: center; padding: 7px 12px; background: #FEF3C7; border-radius: 6px; border: 1px solid #FCD34D;">
+            ⚡ [Barge-In Interruption]: PBX audio buffer cleared (&lt;50ms). Nisha is listening.
+          </div>
+        `;
+        box.scrollTop = box.scrollHeight;
+      }
 
       startMicrophone();
     }

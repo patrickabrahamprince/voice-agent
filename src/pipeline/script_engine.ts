@@ -196,7 +196,7 @@ export class ScriptEngine {
     }
 
     // 2. Repeat request detection
-    const isRepeat = /\b(repeat|say that again|what did you say|pardon|come again|didn't hear|didnt hear|could you repeat|what was that|what did you ask)\b/i.test(text);
+    const isRepeat = /\b(repeat|say that again|say again|tell again|tell me again|speak again|what did you say|what did u say|what was that|what did you tell|what did you ask|pardon|pardon me|come again|didn't hear|didnt hear|did not hear|didn't catch|didnt catch|could you repeat|can you repeat|can u repeat|please repeat|repeat please|repeat that|repeat question|ask again|once more|one more time|sorry|what|excuse me|phir se bolo|dobara bolo|kya bola|dobara bataiye|phir se bataiye)\b/i.test(text);
     if (isRepeat) {
       return {
         handled: true,
