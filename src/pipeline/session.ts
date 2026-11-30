@@ -196,6 +196,9 @@ export class VoiceSession {
       }
 
       case 'media': {
+        if (!this.streamSid && (msg.streamId || msg.streamSid)) {
+          this.streamSid = msg.streamId || msg.streamSid;
+        }
         if (!msg.media?.payload) return;
         const audioBuffer = Buffer.from(msg.media.payload, 'base64');
 
@@ -584,13 +587,13 @@ export class VoiceSession {
         return;
       }
 
-      // Sustained caller speech into the phone microphone (RMS > 1050 for 240ms = 12 consecutive frames)
-      // Raised from 4 frames (80ms) to 12 frames (240ms) to ensure short backchannels ("hmm", "haan", "ok") don't interrupt agent
-      if (rms > 1050) {
+      // Sustained caller speech into the phone microphone (RMS > 820 for 100ms = 5 consecutive frames)
+      // Low enough to catch natural conversational speech ("wait", "listen", "no"), high enough to reject background noise
+      if (rms > 820) {
         this.interruptFramesCount++;
         this.interruptChunks.push(chunk);
 
-        if (this.interruptFramesCount >= 12) {
+        if (this.interruptFramesCount >= 5) {
           console.log(
             `[Barge-In] Caller interrupted Nisha (RMS: ${Math.round(rms)}, sustained: ${this.interruptFramesCount} frames). Halting speech immediately.`
           );
