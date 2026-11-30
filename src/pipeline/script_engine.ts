@@ -81,7 +81,7 @@ export function isOffScriptQuery(text: string): boolean {
 
   // Direct questions
   if (lower.includes('?')) return true;
-  if (/^(who|what|why|where|how|which|when|can you|could you|tell me|is this|are you)\b/i.test(lower)) return true;
+  if (/^(who|what|why|where|how|which|when|can you|could you|tell me|is this|are you|kya|kaun|kaha|kahan|kaise|kyun|kyu)\b/i.test(lower)) return true;
 
   // Identity or company inquiries
   if (/\b(who are you|who is this|who is calling|who's this|who's calling|aap kaun|kaun bol raha|koun bol raha)\b/i.test(lower)) return true;
@@ -357,13 +357,20 @@ export class ScriptEngine {
 
     // Step 2 -> Step 3 (Q1 answered -> Q2 Bedrooms)
     if (this.currentStep === ScriptStep.Q1_PROPERTY_TYPE) {
-      const hasPropertyKeyword = /\b(apartment|apartments|flat|flats|villa|villas|plot|plots|land|house|row house|commercial)\b/i.test(text);
-      if (!hasPropertyKeyword && isOffScriptQuery(text)) {
+      const hasPropertyKeyword = /\b(apartment|apartments|flat|flats|villa|villas|plot|plots|land|house|row house|commercial|any|anything|either|both)\b/i.test(text);
+      if (!hasPropertyKeyword) {
+        if (isOffScriptQuery(text)) {
+          return {
+            handled: false,
+            response: '',
+            step: this.currentStep,
+            currentQuestion: 'Are you looking for an apartment, plot or villas?',
+          };
+        }
         return {
-          handled: false,
-          response: '',
+          handled: true,
+          response: 'Could you tell me if you are looking for an apartment, plot, or villa?',
           step: this.currentStep,
-          currentQuestion: 'Are you looking for an apartment, plot or villas?',
         };
       }
 
@@ -408,13 +415,30 @@ export class ScriptEngine {
 
     // Step 3 -> Step 4 (Q2 answered -> Q3 Size)
     if (this.currentStep === ScriptStep.Q2_BEDROOMS) {
-      const hasBedrooms = /\b(\d+\s*bhk|\d+\s*bed|one|two|three|four|five|1|2|3|4|5|studio|any|flexible)\b/i.test(text);
-      if (!hasBedrooms && isOffScriptQuery(text)) {
+      // If user repeated property type without giving bedrooms
+      const isPropertyTypeOnly = /\b(villa|villas|apartment|apartments|flat|flats|plot|plots|land)\b/i.test(text) && !/\b(\d+\s*bhk|\d+\s*bed|one|two|three|four|five|1|2|3|4|5|studio)\b/i.test(text);
+      if (isPropertyTypeOnly) {
         return {
-          handled: false,
-          response: '',
+          handled: true,
+          response: 'Understood! How many bedrooms are you looking for, such as 2 BHK, 3 BHK, or 4 BHK?',
           step: this.currentStep,
-          currentQuestion: 'How many bedrooms are you looking for?',
+        };
+      }
+
+      const hasBedrooms = /\b(\d+\s*bhk|\d+\s*bed|one|two|three|four|five|1|2|3|4|5|studio|any|flexible|anything)\b/i.test(text);
+      if (!hasBedrooms) {
+        if (isOffScriptQuery(text)) {
+          return {
+            handled: false,
+            response: '',
+            step: this.currentStep,
+            currentQuestion: 'How many bedrooms are you looking for?',
+          };
+        }
+        return {
+          handled: true,
+          response: 'How many bedrooms would you prefer, such as 2 BHK, 3 BHK, or 4 BHK?',
+          step: this.currentStep,
         };
       }
 

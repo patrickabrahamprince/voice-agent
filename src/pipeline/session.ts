@@ -80,6 +80,8 @@ export class VoiceSession {
   private isProcessingSTT: boolean = false;
   private isProcessingUtterance: boolean = false;
   private pendingUtterance: string | null = null;
+  private lastProcessedUtteranceText: string = '';
+  private lastProcessedUtteranceTime: number = 0;
   private greetingStarted: boolean = false;
   private greetingTimer: NodeJS.Timeout | null = null;
   private startEventTime: number = 0;
@@ -604,68 +606,30 @@ export class VoiceSession {
   }
 
   /**
-   * Handles inbound telephony audio frames with energy VAD, vocal barge-in interruption, and echo protection.
+   * Handles inbound telephony audio frames with energy VAD and echo protection.
+   * Strict sequential turn-taking: Caller speech is evaluated only when Nisha is NOT speaking.
    */
   private handleInboundTelephonyAudio(chunk: Buffer): void {
     const now = Date.now();
     const rms = this.getMulawRms(chunk);
 
-    // 1. Vocal Barge-In: Allows caller to interrupt Nisha when they speak into their phone
-    if (this.isAgentSpeaking) {
-      // Echo onset guard: First 200ms of agent speech is protected against transmission echo bursts
-      if (now - this.agentSpeakingStartedAt < 200) {
-        this.interruptFramesCount = 0;
-        this.interruptChunks = [];
-        return;
-      }
-
-      // Greeting protection: First 1500ms of opening greeting is protected against carrier clicks / "Hello?"
-      if (this.greetingStartedAt > 0 && now - this.greetingStartedAt < 1500) {
-        this.interruptFramesCount = 0;
-        this.interruptChunks = [];
-        return;
-      }
-
-      // Sustained caller speech into the phone microphone (RMS > 820 for 100ms = 5 consecutive frames)
-      // Low enough to catch natural conversational speech ("wait", "listen", "no"), high enough to reject background noise
-      if (rms > 820) {
-        this.interruptFramesCount++;
-        this.interruptChunks.push(chunk);
-
-        if (this.interruptFramesCount >= 5) {
-          console.log(
-            `[Barge-In] Caller interrupted Nisha (RMS: ${Math.round(rms)}, sustained: ${this.interruptFramesCount} frames). Halting speech immediately.`
-          );
-
-          // Stop PBX playback immediately and cancel active synthesis so Nisha is silent
-          this.handleBargeIn(true, true);
-          this.clearDeadAirTimer();
-          this.deadAirPromptCount = 0;
-
-          // Seed the inbound speech buffer with the interrupt chunks so opening words are preserved
-          this.inboundMulawChunks = [...this.interruptChunks];
-          this.speechFramesCount = this.interruptFramesCount;
-          this.interruptChunks = [];
-          this.interruptFramesCount = 0;
-
-          if (this.silenceTimer) {
-            clearTimeout(this.silenceTimer);
-          }
-          this.silenceTimer = setTimeout(async () => {
-            await this.finalizeCallerSpeech();
-          }, 750);
-        }
-      } else {
-        // Drop brief noise transient or unvoiced gap
-        if (this.interruptFramesCount > 0) {
-          this.interruptFramesCount = Math.max(0, this.interruptFramesCount - 1);
-        }
+    // 1. Strict sequential turn-taking: When Nisha is speaking, synthesizing speech, or in echo cooldown,
+    // drop inbound frames completely so speech is never cut off and acoustic echo never creates false turns.
+    if (this.isAgentSpeaking || this.isSynthesizingSpeech || now < this.postSpeechCooldownUntil) {
+      this.interruptFramesCount = 0;
+      this.interruptChunks = [];
+      this.inboundMulawChunks = [];
+      this.pendingSpeechChunks = [];
+      this.speechFramesCount = 0;
+      if (this.silenceTimer) {
+        clearTimeout(this.silenceTimer);
+        this.silenceTimer = null;
       }
       return;
     }
 
-    // 2. Post-speech cooldown: Suppress residual acoustic echo tail unless clear caller voice (RMS > 950)
-    if (now < this.postSpeechCooldownUntil && this.speechFramesCount === 0 && rms < 950) {
+    // 2. If live Deepgram WebSocket is active, let Deepgram handle STT; do NOT run duplicate local STT
+    if (this.deepgramWs && this.deepgramWs.readyState === WebSocket.OPEN) {
       return;
     }
 
@@ -735,10 +699,11 @@ export class VoiceSession {
     this.agentSpeakingUntil = Math.max(this.agentSpeakingUntil, Date.now() + 600);
     this.postSpeechCooldownUntil = this.agentSpeakingUntil + 180;
 
-    // Flush any pending audio chunks
+    // Flush any pending audio chunks and queued utterances
     this.inboundMulawChunks = [];
     this.pendingSpeechChunks = [];
     this.speechFramesCount = 0;
+    this.pendingUtterance = null;
     if (this.silenceTimer) {
       clearTimeout(this.silenceTimer);
       this.silenceTimer = null;
@@ -768,6 +733,10 @@ export class VoiceSession {
     // The browser receives high-fidelity neural audio directly via HTTP response.
     if (this.streamSid.startsWith('sim_')) {
       this.isSynthesizingSpeech = false;
+      const wordCount = normalized.split(/\s+/).filter(Boolean).length;
+      const estimatedMs = Math.max(1200, wordCount * 280 + 400);
+      this.agentSpeakingUntil = Date.now() + estimatedMs;
+      this.postSpeechCooldownUntil = this.agentSpeakingUntil + 400;
       return;
     }
 
@@ -864,15 +833,32 @@ export class VoiceSession {
     this.clearDeadAirTimer();
     this.deadAirPromptCount = 0;
 
+    const cleanedText = repairTelephonyTranscript(callerText);
+    const normalizedUtterance = cleanedText.toLowerCase().replace(/[^a-z0-9]/g, ' ').trim();
+
+    // Utterance Deduplication: Drop duplicate transcripts arriving within 2.5 seconds
+    const now = Date.now();
+    if (
+      this.lastProcessedUtteranceText &&
+      this.lastProcessedUtteranceText === normalizedUtterance &&
+      now - this.lastProcessedUtteranceTime < 2500
+    ) {
+      console.log(`[Session] Dropping duplicate caller utterance within 2.5s: "${cleanedText}"`);
+      return '';
+    }
+
     if (this.isProcessingUtterance) {
-      console.log(`[Session] Queuing caller utterance while busy: "${callerText.slice(0, 40)}"`);
-      this.pendingUtterance = callerText;
+      if (normalizedUtterance && normalizedUtterance !== this.lastProcessedUtteranceText) {
+        console.log(`[Session] Queuing distinct caller utterance while busy: "${cleanedText.slice(0, 40)}"`);
+        this.pendingUtterance = cleanedText;
+      }
       return '';
     }
     this.isProcessingUtterance = true;
+    this.lastProcessedUtteranceText = normalizedUtterance;
+    this.lastProcessedUtteranceTime = now;
 
     try {
-      const cleanedText = repairTelephonyTranscript(callerText);
 
       callEventsBroadcaster.broadcast({
         type: 'caller_speech',
@@ -1378,6 +1364,13 @@ export class VoiceSession {
 
   public setCallerNumber(callerNumber: string): void {
     this.callerNumber = callerNumber;
+  }
+
+  public setClientName(name: string): void {
+    if (name && name.trim()) {
+      this.initialName = name.trim();
+      this.scriptEngine.setClientName(name.trim());
+    }
   }
 
   public getCallerNumber(): string {

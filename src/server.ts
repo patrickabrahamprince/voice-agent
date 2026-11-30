@@ -987,7 +987,7 @@ app.post('/api/sarvam/key', async (request: FastifyRequest<{ Body: { apiKey: str
   }
 });
 
-function createVirtualSession(streamSid: string, callerNumber: string = '+91-9880012345'): VoiceSession {
+function createVirtualSession(streamSid: string, callerNumber: string = '+91-9880012345', callerName?: string): VoiceSession {
   const virtualSocket: any = {
     readyState: WebSocket.OPEN,
     listeners: {} as Record<string, Function[]>,
@@ -1002,7 +1002,7 @@ function createVirtualSession(streamSid: string, callerNumber: string = '+91-988
     },
   };
 
-  const session = new VoiceSession(virtualSocket as unknown as WebSocket, callerNumber);
+  const session = new VoiceSession(virtualSocket as unknown as WebSocket, callerNumber, '', callerName);
   
   // Immediately register in callEventsBroadcaster so live poller sees status: 'active'
   callEventsBroadcaster.broadcast({
@@ -1027,6 +1027,7 @@ function createVirtualSession(streamSid: string, callerNumber: string = '+91-988
           callSid: `sim_call_${Date.now()}`,
           customParameters: {
             from: callerNumber,
+            name: callerName || undefined,
           },
         },
       })
@@ -1039,13 +1040,30 @@ function createVirtualSession(streamSid: string, callerNumber: string = '+91-988
 /**
  * Simulator API: Start Simulated Call
  */
-app.post('/api/simulator/call', async (request: FastifyRequest<{ Body: { callerNumber?: string; voice?: string; enableSarvam?: boolean } }>) => {
+app.post('/api/simulator/call', async (request: FastifyRequest<{ Body: { callerNumber?: string; callerName?: string; voice?: string; enableSarvam?: boolean } }>) => {
   const callerNumber = request.body?.callerNumber || '+91-9880012345';
+  let callerName = request.body?.callerName;
   const voice = request.body?.voice || 'ishita';
   const enableSarvam = request.body?.enableSarvam !== false && voice !== 'browser';
   const streamSid = `sim_stream_${Date.now()}`;
 
-  const session = createVirtualSession(streamSid, callerNumber);
+  // Check caller memory context
+  const memory = getCallerMemory(callerNumber);
+  if (!callerName && memory.existingLead?.callerName && !['Valued Buyer', 'there', 'Caller', 'Unknown', 'Eric Dsouza', 'Eric'].includes(memory.existingLead.callerName)) {
+    callerName = memory.existingLead.callerName;
+  }
+
+  // Check Google Sheets lookup
+  if (!callerName && callerNumber !== '+91-9880012345') {
+    try {
+      const sheetLead = await sheetsService.lookupLeadByPhone(callerNumber);
+      if (sheetLead?.name) {
+        callerName = sheetLead.name;
+      }
+    } catch {}
+  }
+
+  const session = createVirtualSession(streamSid, callerNumber, callerName);
 
   const agentName = 'Nisha Prasad';
   session.setAgentName(agentName);
@@ -1054,8 +1072,6 @@ app.post('/api/simulator/call', async (request: FastifyRequest<{ Body: { callerN
   // Reset any cached qualifier so each simulated call starts completely clean
   clearQualifier();
 
-  // Check caller memory context
-  const memory = getCallerMemory(callerNumber);
   const greetingText = session.getInitialGreeting();
 
   let greetingAudioBase64: string | undefined;
@@ -1104,6 +1120,7 @@ app.post(
         includeAudio?: boolean;
         enableSarvam?: boolean;
         callerNumber?: string;
+        callerName?: string;
         history?: any[];
       };
     }>,
@@ -1120,11 +1137,15 @@ app.post(
     let session = activeSimulators.get(streamSid);
     if (!session) {
       app.log.info({ streamSid }, '[Simulator] Transparently resurrecting serverless session');
-      session = createVirtualSession(streamSid, body.callerNumber || '+91-9880012345');
+      session = createVirtualSession(streamSid, body.callerNumber || '+91-9880012345', body.callerName);
     }
 
     if (body.callerNumber) {
       session.setCallerNumber(body.callerNumber);
+    }
+
+    if (body.callerName) {
+      session.setClientName(body.callerName);
     }
 
     if (history && Array.isArray(history) && history.length > 0) {

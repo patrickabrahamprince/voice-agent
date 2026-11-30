@@ -1548,9 +1548,6 @@
             <button onclick="sendLiveUtterance()" class="btn-action start" style="padding: 7px 14px;">
               <span>Send</span>
             </button>
-            <button onclick="triggerLiveCallBargeIn()" class="btn-action stop" style="padding: 7px 10px;" title="Interrupt Priya (Barge-in)">
-              <span>Interrupt</span>
-            </button>
           </div>
         </div>
 
@@ -1764,9 +1761,6 @@
             </button>
             <button onclick="sendQuickUtterance('Can I schedule a walkthrough visit this Saturday at 11 AM?')" class="chip-btn">
               🗓 Visit Saturday 11 AM
-            </button>
-            <button onclick="triggerBargeIn()" class="chip-btn interrupt">
-              ⚡ Interrupt
             </button>
           </div>
 
@@ -3356,17 +3350,9 @@
 
         const words = (final || interim).trim();
         if (words) {
+          // Strictly ignore any audio while Nisha is speaking — no interruption, no jumping ahead!
           if (isPriyaSpeaking) {
-            const cleanWords = words.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
-            // Echo Gating: If the recognized words are part of what Nisha is speaking, ignore speaker self-echo!
-            if (currentAgentSpokenText && (currentAgentSpokenText.includes(cleanWords) || cleanWords.length <= 2)) {
-              console.log('[EchoGating] Ignored agent speaker self-echo:', words);
-              return;
-            }
-
-            console.log('[BargeIn] User vocal interruption:', words);
-            stopCurrentSpeech();
-            triggerLiveCallBargeIn();
+            return;
           }
 
           currentUtteranceBuffer = words;
@@ -3380,16 +3366,16 @@
           if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
           speechSilenceTimer = setTimeout(() => {
             dispatchRecordedUtterance();
-          }, 400);
+          }, 700);
         }
       };
 
       recognition.onspeechend = () => {
-        if (currentUtteranceBuffer.trim() && !isDispatching) {
+        if (currentUtteranceBuffer.trim() && !isDispatching && !isPriyaSpeaking) {
           if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
           speechSilenceTimer = setTimeout(() => {
             dispatchRecordedUtterance();
-          }, 250);
+          }, 350);
         }
       };
 
@@ -3413,20 +3399,30 @@
         const btn = document.getElementById('btn-mic');
         if (btn) btn.classList.remove('recording');
 
+        const liveMicBtn = document.getElementById('btn-live-mic');
+        if (liveMicBtn) {
+          liveMicBtn.style.background = '';
+          liveMicBtn.style.color = '';
+        }
+
         const handsFree = document.getElementById('hands-free-toggle')?.checked ?? true;
-        if (handsFree && activeStreamSid && !isDispatching) {
+        const sid = activeStreamSid || currentLiveStreamSid;
+        // ONLY restart microphone when Nisha is NOT speaking
+        if (handsFree && sid && !isDispatching && !isPriyaSpeaking) {
           setTimeout(() => {
-            if (activeStreamSid && !isDispatching) {
+            if ((activeStreamSid || currentLiveStreamSid) && !isDispatching && !isPriyaSpeaking) {
               startMicrophone();
             }
-          }, 200);
+          }, 250);
         }
       };
     }
 
     function startMicrophone() {
       if (!recognition) return;
-      if (isRecording || !activeStreamSid) return;
+      if (isRecording || isPriyaSpeaking) return;
+      const sid = activeStreamSid || currentLiveStreamSid;
+      if (!sid) return;
       try {
         recognition.start();
       } catch (e) {}
@@ -3463,7 +3459,8 @@
         dispatchRecordedUtterance();
       } else {
         if (isPriyaSpeaking) {
-          triggerBargeIn();
+          // Do not interrupt while Nisha is speaking
+          return;
         }
         startMicrophone();
       }
@@ -3474,6 +3471,11 @@
       if (speechSilenceTimer) {
         clearTimeout(speechSilenceTimer);
         speechSilenceTimer = null;
+      }
+
+      if (isPriyaSpeaking) {
+        currentUtteranceBuffer = '';
+        return;
       }
 
       const input = document.getElementById('caller-input');
@@ -3531,17 +3533,6 @@
       };
     }
     initNeuralVoices();
-
-    // Global Keyboard Barge-In (Spacebar)
-    window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space' && activeStreamSid && isPriyaSpeaking) {
-        const tag = document.activeElement?.tagName;
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
-          e.preventDefault();
-          triggerBargeIn();
-        }
-      }
-    });
 
     function isAudioActive() {
       const toggle = document.getElementById('tts-audio-toggle');
@@ -3640,13 +3631,8 @@
       }
 
       isPriyaSpeaking = true;
-      const earphonesMode = document.getElementById('earphones-mode-toggle')?.checked ?? false;
-      if (!earphonesMode) {
-        pauseMicrophone();
-      } else {
-        if (!isRecording && activeStreamSid) startMicrophone();
-      }
-      updateVoiceStatusBar('speaking', '🔊 Priya Speaking...', 'Press Stop Audio or click Mic to interrupt');
+      pauseMicrophone();
+      updateVoiceStatusBar('speaking', '🔊 Nisha Speaking...', 'Please listen while Nisha speaks...');
 
       const previewBtnText = document.getElementById('preview-btn-text');
       if (previewBtnText) previewBtnText.innerHTML = '🔊 Speaking...';
@@ -3681,7 +3667,9 @@
               isPriyaSpeaking = false;
               setStopButtonEnabled(false);
               if (previewBtnText) previewBtnText.innerHTML = '▶ Test Voice Preview';
-              resumeListeningIfReady();
+              setTimeout(() => {
+                resumeListeningIfReady();
+              }, 400);
             };
 
             activeAudio.onerror = (e) => {
@@ -3737,17 +3725,15 @@
       isPriyaSpeaking = true;
       currentAgentSpokenText = (fallbackText || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
       setStopButtonEnabled(true);
-      updateVoiceStatusBar('speaking', '🔊 Nisha Speaking...', 'Click Interrupt or Spacebar to interrupt');
+      updateVoiceStatusBar('speaking', '🔊 Nisha Speaking...', 'Please listen while Nisha speaks...');
 
-      // Pause mic during speaker playback to eliminate acoustic self-echo unless earphones mode is active
-      const earphonesMode = document.getElementById('earphones-mode-toggle')?.checked ?? false;
-      if (!earphonesMode) {
-        pauseMicrophone();
-      } else {
-        if (!isRecording && (activeStreamSid || currentLiveStreamSid)) {
-          startMicrophone();
-        }
-      }
+      // Strictly mute microphone during agent speech to eliminate acoustic echo & prevent self-interruption
+      pauseMicrophone();
+
+      const callerInput = document.getElementById('caller-input');
+      const liveCallerInput = document.getElementById('live-caller-input');
+      if (callerInput) callerInput.placeholder = 'Nisha is speaking...';
+      if (liveCallerInput) liveCallerInput.placeholder = 'Nisha is speaking...';
 
       try {
         const audioUrl = base64ToAudioUrl(base64, contentType || 'audio/wav');
@@ -3761,7 +3747,9 @@
           isPriyaSpeaking = false;
           setStopButtonEnabled(false);
           currentAgentSpokenText = '';
-          resumeListeningIfReady();
+          setTimeout(() => {
+            resumeListeningIfReady();
+          }, 400);
         };
 
         activeAudio.onerror = (e) => {
@@ -3771,7 +3759,9 @@
           if (fallbackText) fallbackToSpeechSynthesis(fallbackText);
           else {
             isPriyaSpeaking = false;
-            resumeListeningIfReady();
+            setTimeout(() => {
+              resumeListeningIfReady();
+            }, 400);
           }
         };
 
@@ -3781,13 +3771,17 @@
             showAutoplayUnblockButton(audioUrl);
             isPriyaSpeaking = false;
             currentAgentSpokenText = '';
-            resumeListeningIfReady();
+            setTimeout(() => {
+              resumeListeningIfReady();
+            }, 400);
           });
         }
       } catch (err) {
         isPriyaSpeaking = false;
         currentAgentSpokenText = '';
-        resumeListeningIfReady();
+        setTimeout(() => {
+          resumeListeningIfReady();
+        }, 400);
       }
     }
 
@@ -3796,15 +3790,21 @@
       currentAgentSpokenText = '';
       const sid = activeStreamSid || currentLiveStreamSid;
       const handsFree = document.getElementById('hands-free-toggle')?.checked ?? true;
+
+      const callerInput = document.getElementById('caller-input');
+      const liveCallerInput = document.getElementById('live-caller-input');
+      if (callerInput) callerInput.placeholder = 'Type your answer or speak...';
+      if (liveCallerInput) liveCallerInput.placeholder = 'Type your answer or speak...';
+
       if (sid && handsFree) {
-        updateVoiceStatusBar('listening', '🎙️ Listening to you...', 'Speak naturally — auto-sends when you pause');
+        updateVoiceStatusBar('listening', '🎙️ Listening to you...', 'Nisha is listening — speak now');
         setTimeout(() => {
           if ((activeStreamSid || currentLiveStreamSid) && !isPriyaSpeaking) {
             startMicrophone();
           }
         }, 150);
       } else if (sid) {
-        updateVoiceStatusBar('idle', 'Your Turn', 'Click mic to speak or click a question prompt');
+        updateVoiceStatusBar('idle', 'Your Turn', 'Click mic to speak or enter your answer');
       }
     }
 
