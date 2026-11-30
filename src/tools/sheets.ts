@@ -46,9 +46,13 @@ class GoogleSheetsService {
   private headerInitialized: boolean = false;
 
   constructor() {
-    this.sheetId = process.env.GOOGLE_SHEET_ID || '';
-    this.clientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '';
-    this.privateKey = (process.env.GOOGLE_PRIVATE_KEY || '').replace(/\\n/g, '\n');
+    this.sheetId = (process.env.GOOGLE_SHEET_ID || '').trim();
+    this.clientEmail = (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '').trim();
+    let rawKey = (process.env.GOOGLE_PRIVATE_KEY || '').trim();
+    if ((rawKey.startsWith('"') && rawKey.endsWith('"')) || (rawKey.startsWith("'") && rawKey.endsWith("'"))) {
+      rawKey = rawKey.slice(1, -1);
+    }
+    this.privateKey = rawKey.replace(/\\n/g, '\n');
     this.initClient();
   }
 

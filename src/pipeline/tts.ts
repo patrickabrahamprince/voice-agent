@@ -90,7 +90,7 @@ export interface TTSVoiceInfo {
 export const AVAILABLE_VOICES: TTSVoiceInfo[] = [
   {
     id: 'ishita',
-    name: '👩 Priya — Expressive Advisor (Sarvam Bulbul • Ishita Customer Expressive • Female)',
+    name: '👩 Nisha Prasad — Real Estate Advisor (Sarvam Bulbul • Ishita Customer Expressive • Female)',
     gender: 'Female',
     accent: 'Bilingual Indian English / Hinglish / Hindi (Ultra-Realistic Expressive)',
     provider: 'sarvam',
@@ -486,29 +486,62 @@ export const TOP_25_PHRASES = [
   "Hi, am I speaking with Eric Dsouza? Good Evening, Eric.",
   "Great to connect with you, Eric! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?",
   "That's wonderful! Are you looking for an apartment, plot or villas?",
+  "Are you looking for an apartment, plot or villas?",
   "An apartment, excellent! How many bedrooms are you looking for?",
+  "An apartment, wonderful! Any particular size in mind?",
+  "An apartment, wonderful choice! How many bedrooms are you looking for?",
   "A villa, wonderful choice! How many bedrooms are you looking for?",
   "A plot, great investment option! Any particular size in mind?",
   "Got it, noted! How many bedrooms are you looking for?",
+  "How many bedrooms are you looking for?",
   "3 bedrooms, perfect! Any particular size in mind?",
   "2 bedrooms, got it! Any particular size in mind?",
   "4 bedrooms, spacious! Any particular size in mind?",
   "Understood! Any particular size in mind?",
+  "Any particular size in mind?",
   "Noted on the size! Is it for self use or investment?",
   "Understood! Is it for self use or investment?",
+  "Is it for self use or investment?",
   "Self use, wonderful! May I know your budget?",
   "Investment, great! May I know your budget?",
   "Got it! May I know your budget?",
+  "May I know your budget?",
   "Got it, noted on the budget! Which location do you prefer?",
+  "Which location do you prefer?",
   "Great location! Are you looking for ready to move in or under construction?",
+  "Are you looking for ready to move in or under construction?",
   "Ready to move in, excellent! How soon are you looking to book?",
   "Under construction, got it! How soon are you looking to book?",
   "Understood! How soon are you looking to book?",
+  "How soon are you looking to book?",
   "Noted on the timeline! Thank you so much for the information. May I know what is the best time for us to reach you at?",
+  "May I know what is the best time for us to reach you at?",
   "Perfect, Eric! We will reach out to you then. Thank you so much, and have a wonderful day! Goodbye.",
+  "Certainly, connecting you to our advisor right now.",
+  "Could you tell me if you prefer an apartment, plot, or villa?",
+  "How many bedrooms would you prefer, such as 2 BHK or 3 BHK?",
+  "What approximate square feet size are you looking for?",
+  "Would that be for your self use, or for investment?",
+  "Could you share your approximate budget range?",
+  "Which location or area in Bangalore do you prefer?",
+  "Would you prefer ready to move in, or under construction?",
+  "How soon are you planning to finalize or book?",
+  "What time would be convenient for our team to call you?",
+  "Sure! Are you looking for an apartment, plot or villas?",
+  "Sure! How many bedrooms are you looking for?",
+  "Sure! Any particular size in mind?",
+  "Sure! Is it for self use or investment?",
+  "Sure! May I know your budget?",
+  "Sure! Which location do you prefer?",
+  "Sure! Are you looking for ready to move in or under construction?",
+  "Sure! How soon are you looking to book?",
+  "Sure! May I know what is the best time for us to reach you at?",
   "I completely understand. Thank you for your time Eric, have a wonderful day ahead. Goodbye!",
   "Hello Eric, are you still with me?",
-  "I seem to be having trouble hearing you. Thank you for your time, Eric. Have a wonderful day ahead! Goodbye."
+  "I seem to be having trouble hearing you. Thank you for your time, Eric. Have a wonderful day ahead! Goodbye.",
+  "Got it!",
+  "Understood!",
+  "Noted."
 ];
 
 export async function prewarmTtsCache(): Promise<void> {
@@ -644,7 +677,7 @@ export async function synthesizeTelephonyMulaw(
     const isHindiText = /[\u0900-\u097F]/.test(normalizedText) || /\b(ji|aap|hain|hai|kaunsa|bhk|dekh|rahe|kya|bataiye|bilkul|namaste|theek|dhanyawad|shukriya|hanji|haanji|haan)\b/i.test(normalizedText);
     const edgeMulaw = await synthesizeEdgeTelephonyMulaw(normalizedText, isHindiText, onAudioChunk);
     if (edgeMulaw && edgeMulaw.length > 0) {
-      console.log(`[TTS Edge Fallback] Synthesized ${edgeMulaw.length} bytes for Priya ("${normalizedText.slice(0, 35)}...")`);
+      console.log(`[TTS Edge Fallback] Synthesized ${edgeMulaw.length} bytes for Nisha Prasad ("${normalizedText.slice(0, 35)}...")`);
       return edgeMulaw;
     }
   } catch (edgeErr: any) {
@@ -684,7 +717,18 @@ export async function synthesizeTelephonyMulaw(
     }
   }
 
-  return Buffer.alloc(0);
+  // 6. Emergency Cross-Platform Fallback: If everything failed on Linux (or Mac), never return empty buffer!
+  // Return a cached acknowledgment buffer if available in memory/disk cache, or a short comfort silence frame
+  for (const fallbackPhrase of ['Got it!', 'Understood!', 'Noted.']) {
+    const fallbackKey = telephonyLruCache.normalizeKey(fallbackPhrase, voiceId);
+    if (telephonyLruCache.has(fallbackKey)) {
+      console.warn(`[Telephony Mulaw] Emergency fallback to cached acknowledgment: "${fallbackPhrase}"`);
+      return telephonyLruCache.get(fallbackKey)!;
+    }
+  }
+
+  console.warn('[Telephony Mulaw] All TTS synthesis failed! Delivering 500ms comfort silence frame to maintain carrier RTP stream.');
+  return Buffer.alloc(4000, 0xFF); // 500ms of 8kHz G.711 mulaw digital silence (0xFF is zero amplitude silence)
 }
 
 /**

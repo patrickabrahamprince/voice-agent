@@ -58,6 +58,7 @@ export class VoiceSession {
 
   private currentContextId: string = '';
   private activeAbortController: AbortController | null = null;
+  private speechAbortController: AbortController | null = null;
   private agentName: string = 'Nisha Prasad';
   private agentVoice: string = 'ishita';
   private scriptEngine: ScriptEngine = new ScriptEngine('Eric Dsouza');
@@ -76,6 +77,11 @@ export class VoiceSession {
   private fallbackUtteranceTimer: NodeJS.Timeout | null = null;
   private isProcessingSTT: boolean = false;
   private isProcessingUtterance: boolean = false;
+  private pendingUtterance: string | null = null;
+  private greetingStarted: boolean = false;
+  private greetingTimer: NodeJS.Timeout | null = null;
+  private startEventTime: number = 0;
+  private greetingStartedAt: number = 0;
   private currentLanguage: 'en' | 'hi' = 'en';
 
   private conversationHistory: ChatMessage[] = [];
@@ -159,7 +165,9 @@ export class VoiceSession {
         // Initialize STT socket asynchronously in background
         this.initDeepgram().catch((e) => console.warn('[Session] Deepgram init notice:', e.message));
 
-        // Priya greeting for Trishul Mittal Palms
+        this.startEventTime = Date.now();
+
+        // Initial greeting for Nisha Prasad qualification call
         const greeting = this.getInitialGreeting();
 
         this.conversationHistory.push({ role: 'assistant', content: greeting });
@@ -179,14 +187,24 @@ export class VoiceSession {
           },
         });
 
-        await this.speakText(greeting);
-        this.armDeadAirTimer();
+        // Delay initial greeting by 1000ms carrier-bridge delay, or sooner if first caller media arrives after >= 600ms
+        this.greetingTimer = setTimeout(() => {
+          this.playInitialGreeting(greeting);
+        }, 1000);
         break;
       }
 
       case 'media': {
         if (!msg.media?.payload) return;
         const audioBuffer = Buffer.from(msg.media.payload, 'base64');
+
+        // Check if greeting should start on first media arrival (minimum 600ms carrier connection delay)
+        if (!this.greetingStarted && this.startEventTime > 0) {
+          const elapsedSinceStart = Date.now() - this.startEventTime;
+          if (elapsedSinceStart >= 600) {
+            this.playInitialGreeting();
+          }
+        }
 
         // Capture incoming caller audio in call recorder
         if (this.recorder) {
@@ -350,15 +368,26 @@ export class VoiceSession {
     }
 
     if (this.telephonyWs && this.telephonyWs.readyState === WebSocket.OPEN) {
-      this.telephonyWs.send(JSON.stringify({ event: 'clearAudio' }));
+      this.telephonyWs.send(
+        JSON.stringify({
+          event: 'clearAudio',
+          streamId: this.streamSid,
+        })
+      );
       if (this.streamSid) {
         this.telephonyWs.send(
           JSON.stringify({
             event: 'clear',
             streamSid: this.streamSid,
+            streamId: this.streamSid,
           })
         );
       }
+    }
+
+    if (this.speechAbortController) {
+      this.speechAbortController.abort();
+      this.speechAbortController = null;
     }
 
     if (this.activeAbortController) {
@@ -547,12 +576,20 @@ export class VoiceSession {
         return;
       }
 
-      // Sustained caller speech into the phone microphone (RMS > 950 for 80ms = 4 consecutive frames)
-      if (rms > 950) {
+      // Greeting protection: First 1500ms of opening greeting is protected against carrier clicks / "Hello?"
+      if (this.greetingStartedAt > 0 && now - this.greetingStartedAt < 1500) {
+        this.interruptFramesCount = 0;
+        this.interruptChunks = [];
+        return;
+      }
+
+      // Sustained caller speech into the phone microphone (RMS > 1050 for 240ms = 12 consecutive frames)
+      // Raised from 4 frames (80ms) to 12 frames (240ms) to ensure short backchannels ("hmm", "haan", "ok") don't interrupt agent
+      if (rms > 1050) {
         this.interruptFramesCount++;
         this.interruptChunks.push(chunk);
 
-        if (this.interruptFramesCount >= 4) {
+        if (this.interruptFramesCount >= 12) {
           console.log(
             `[Barge-In] Caller interrupted Nisha (RMS: ${Math.round(rms)}, sustained: ${this.interruptFramesCount} frames). Halting speech immediately.`
           );
@@ -685,11 +722,17 @@ export class VoiceSession {
     });
 
     try {
+      if (this.speechAbortController) {
+        this.speechAbortController.abort();
+      }
+      this.speechAbortController = new AbortController();
+      const speechSignal = this.speechAbortController.signal;
+
       let firstChunkDispatched = false;
       const onAudioChunk = (chunk: Buffer) => {
         if (!chunk || chunk.length === 0) return;
         if (!this.telephonyWs || this.telephonyWs.readyState !== WebSocket.OPEN) return;
-        if (this.activeAbortController?.signal.aborted) return;
+        if (speechSignal.aborted || this.activeAbortController?.signal.aborted) return;
 
         if (!firstChunkDispatched) {
           firstChunkDispatched = true;
@@ -728,9 +771,10 @@ export class VoiceSession {
 
       const mulawBuffer = await synthesizeTelephonyMulaw(normalized, this.agentVoice, onAudioChunk);
 
-      if (this.activeAbortController?.signal.aborted) return;
+      if (speechSignal.aborted || this.activeAbortController?.signal.aborted) return;
 
       if (!firstChunkDispatched && mulawBuffer && mulawBuffer.length > 0 && this.telephonyWs && this.telephonyWs.readyState === WebSocket.OPEN) {
+        if (speechSignal.aborted) return;
         if (this.recorder) {
           this.recorder.recordOutboundChunk(mulawBuffer);
         }
@@ -767,189 +811,96 @@ export class VoiceSession {
     if (!callerText || !callerText.trim()) return '';
 
     if (this.isProcessingUtterance) {
-      console.log(`[Session] Waiting for prior utterance to complete before processing: "${callerText.slice(0, 40)}"`);
+      console.log(`[Session] Queuing caller utterance while busy: "${callerText.slice(0, 40)}"`);
+      this.pendingUtterance = callerText;
       return '';
     }
     this.isProcessingUtterance = true;
 
-    const cleanedText = repairTelephonyTranscript(callerText);
-
-    callEventsBroadcaster.broadcast({
-      type: 'caller_speech',
-      streamSid: this.streamSid,
-      callerNumber: this.callerNumber,
-      timestamp: new Date().toISOString(),
-      data: {
-        transcript: cleanedText,
-        callerNumber: this.callerNumber,
-        elapsedSeconds: this.getElapsedSeconds(),
-        elapsedSecStr: this.getElapsedSecStr(),
-      },
-    });
-
-    this.updateLanguageFromCaller(cleanedText);
-    const callDuration = Math.round((Date.now() - this.startTime) / 1000);
-    const lower = cleanedText.toLowerCase().trim();
-
-    // 0. Hostile / Abusive caller filter
-    const isAbusive = /\b(fuck|bitch|bastard|asshole|idiot|dumb fuck|chutiya|madarchod|bhosdike|harami|gaand)\b/i.test(lower);
-    if (isAbusive) {
-      console.log(`[Session] Abusive language detected from caller: "${cleanedText}". Concluding call professionally.`);
-      const exitMsg = this.currentLanguage === 'hi'
-        ? "Kripya shant rahein. Hum keval Mittal Palms property ke baare mein baat kar sakte hain. Aapka din shubh rahe. Alvida."
-        : "I appreciate your time, but we maintain professional standards. Have a wonderful day ahead. Goodbye.";
-      this.conversationHistory.push({ role: 'user', content: cleanedText });
-      this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
-      await this.speakText(exitMsg);
-      this.conversationHistory.push({ role: 'assistant', content: exitMsg });
-      this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${exitMsg}`);
-      this.isProcessingUtterance = false;
-      const waitMs = Math.max(1000, this.agentSpeakingUntil - Date.now() + 400);
-      setTimeout(async () => {
-        await this.closeSession('Abusive Language / Hostile Caller', 'Agent', 'ABUSIVE_CALLER');
-      }, waitMs);
-      return exitMsg;
-    }
-
-    // 1. Caller rejection / Opt-out filter (active throughout entire call)
-    const isDncOrNotInterested = (
-      lower.includes("don't call") ||
-      lower.includes("dont call") ||
-      lower.includes("never call") ||
-      lower.includes("stop calling") ||
-      lower.includes("not interested") ||
-      lower.includes("wrong number") ||
-      lower.includes("remove my number") ||
-      lower.includes("dont ever call") ||
-      lower.includes("don't ever call") ||
-      lower.includes("no need") ||
-      lower.includes("not looking") ||
-      lower.includes("nahin chahiye") ||
-      lower.includes("nahi chahiye") ||
-      lower.includes("nahi dekh") ||
-      lower.includes("mat call karo") ||
-      lower.includes("phone mat karo")
-    );
-
-    if (isDncOrNotInterested) {
-      console.log(`[Session] Caller requested opt-out / DNC at ${callDuration}s: "${cleanedText}". Ending call politely.`);
-      const politeExit = "I completely understand. Thank you for your time Eric, have a wonderful day ahead. Goodbye!";
-      this.conversationHistory.push({ role: 'user', content: cleanedText });
-      this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
-      await this.speakText(politeExit);
-      this.conversationHistory.push({ role: 'assistant', content: politeExit });
-      this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${politeExit}`);
-      this.isProcessingUtterance = false;
-      const waitMs = Math.max(1000, this.agentSpeakingUntil - Date.now() + 400);
-      setTimeout(async () => {
-        await this.closeSession('Caller Opt-Out (Not Interested / DNC)', 'Caller', 'OPTOUT');
-      }, waitMs);
-      return politeExit;
-    }
-
-    // 2. Deterministic Script Engine Progression
-    const scriptResult = this.scriptEngine.getNextScriptLine(cleanedText);
-    if (scriptResult && scriptResult.response) {
-      const response = scriptResult.response;
-      this.conversationHistory.push({ role: 'user', content: cleanedText });
-      this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
-      await this.speakText(response);
-      this.conversationHistory.push({ role: 'assistant', content: response });
-      this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${response}`);
-
-      // Broadcast lead updates
-      const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
-      const qualifier = activeQualifiers.get(qualifierKey);
-      if (qualifier) {
-        qualifier.extractEntities(cleanedText);
-        const state = qualifier.getState();
-        callEventsBroadcaster.broadcast({
-          type: 'lead_update',
-          streamSid: this.streamSid,
-          callerNumber: this.callerNumber,
-          timestamp: new Date().toISOString(),
-          data: {
-            config: state.config,
-            budget: state.budget,
-            intent: state.intent,
-            location: state.preferredLocation,
-            callerName: state.callerName,
-            isQualified: state.isQualified,
-            leadQuality: state.leadQuality,
-          },
-        });
-      }
-
-      this.isProcessingUtterance = false;
-
-      if (scriptResult.shouldClose) {
-        const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 400);
-        setTimeout(async () => {
-          await this.closeSession('Qualification Script Completed', 'Agent', '4000');
-        }, waitMs);
-      } else {
-        this.armDeadAirTimer();
-      }
-
-      return response;
-    }
-
-    this.conversationHistory.push({ role: 'user', content: cleanedText });
-    this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
-
-    // Create AbortController for interruption support
-    this.activeAbortController = new AbortController();
-    const abortSignal = this.activeAbortController.signal;
-
-    let sentenceBuffer = '';
-    let fullResponse = '';
-
     try {
-      const tokenStream = llmPipeline.streamResponse(
-        this.conversationHistory,
-        this.callId,
-        this.callerNumber,
-        this.agentName,
-        abortSignal,
-        this.currentLanguage
+      const cleanedText = repairTelephonyTranscript(callerText);
+
+      callEventsBroadcaster.broadcast({
+        type: 'caller_speech',
+        streamSid: this.streamSid,
+        callerNumber: this.callerNumber,
+        timestamp: new Date().toISOString(),
+        data: {
+          transcript: cleanedText,
+          callerNumber: this.callerNumber,
+          elapsedSeconds: this.getElapsedSeconds(),
+          elapsedSecStr: this.getElapsedSecStr(),
+        },
+      });
+
+      this.updateLanguageFromCaller(cleanedText);
+      const callDuration = Math.round((Date.now() - this.startTime) / 1000);
+      const lower = cleanedText.toLowerCase().trim();
+
+      // 0. Hostile / Abusive caller filter
+      const isAbusive = /\b(fuck|bitch|bastard|asshole|idiot|dumb fuck|chutiya|madarchod|bhosdike|harami|gaand)\b/i.test(lower);
+      if (isAbusive) {
+        console.log(`[Session] Abusive language detected from caller: "${cleanedText}". Concluding call professionally.`);
+        const exitMsg = this.currentLanguage === 'hi'
+          ? "Kripya shant rahein. Hum keval real estate investment ke baare mein baat kar sakte hain. Aapka din shubh rahe. Alvida."
+          : "I appreciate your time, but we maintain professional standards. Have a wonderful day ahead. Goodbye.";
+        this.conversationHistory.push({ role: 'user', content: cleanedText });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
+        await this.speakText(exitMsg);
+        this.conversationHistory.push({ role: 'assistant', content: exitMsg });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${exitMsg}`);
+        const waitMs = Math.max(1000, this.agentSpeakingUntil - Date.now() + 400);
+        setTimeout(async () => {
+          await this.closeSession('Abusive Language / Hostile Caller', 'Agent', 'ABUSIVE_CALLER');
+        }, waitMs);
+        return exitMsg;
+      }
+
+      // 1. Caller rejection / Opt-out filter (active throughout entire call)
+      const isDncOrNotInterested = (
+        lower.includes("don't call") ||
+        lower.includes("dont call") ||
+        lower.includes("never call") ||
+        lower.includes("stop calling") ||
+        lower.includes("not interested") ||
+        lower.includes("wrong number") ||
+        lower.includes("remove my number") ||
+        lower.includes("dont ever call") ||
+        lower.includes("don't ever call") ||
+        lower.includes("no need") ||
+        lower.includes("not looking") ||
+        lower.includes("nahin chahiye") ||
+        lower.includes("nahi chahiye") ||
+        lower.includes("nahi dekh") ||
+        lower.includes("mat call karo") ||
+        lower.includes("phone mat karo")
       );
 
-      for await (const token of tokenStream) {
-        if (abortSignal.aborted) break;
-
-        const tokenToAdd = (fullResponse && !fullResponse.endsWith(' ') && !/^[\s,.:;?!]/.test(token))
-          ? ` ${token}`
-          : token;
-        sentenceBuffer += tokenToAdd;
-        fullResponse += tokenToAdd;
-
-        // Check for natural sentence boundaries (. ? ! or newline) protecting decimals like 1.25
-        if (isNaturalSentenceBoundary(sentenceBuffer)) {
-          const cleanSentence = sentenceBuffer.replace(/\[TRANSFER_TO_HUMAN\]/gi, '').trim();
-          if (cleanSentence.length > 0) {
-            await this.speakText(cleanSentence);
-          }
-          sentenceBuffer = '';
-        }
+      if (isDncOrNotInterested) {
+        console.log(`[Session] Caller requested opt-out / DNC at ${callDuration}s: "${cleanedText}". Ending call politely.`);
+        const politeExit = "I completely understand. Thank you for your time Eric, have a wonderful day ahead. Goodbye!";
+        this.conversationHistory.push({ role: 'user', content: cleanedText });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
+        await this.speakText(politeExit);
+        this.conversationHistory.push({ role: 'assistant', content: politeExit });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${politeExit}`);
+        const waitMs = Math.max(1000, this.agentSpeakingUntil - Date.now() + 400);
+        setTimeout(async () => {
+          await this.closeSession('Caller Opt-Out (Not Interested / DNC)', 'Caller', 'OPTOUT');
+        }, waitMs);
+        return politeExit;
       }
 
-      // Flush any remaining text in buffer
-      const cleanRemaining = sentenceBuffer.replace(/\[TRANSFER_TO_HUMAN\]/gi, '').trim();
-      if (cleanRemaining.length > 0 && !abortSignal.aborted) {
-        await this.speakText(cleanRemaining);
-      }
+      // 2. Transfer to Human Advisor check (BEFORE script engine)
+      if (isTransferIntent(cleanedText)) {
+        console.log(`[Session] Transfer intent detected: "${cleanedText}". Initiating carrier transfer...`);
+        const handoffLine = "Certainly, connecting you to our advisor right now.";
+        this.conversationHistory.push({ role: 'user', content: cleanedText });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
+        await this.speakText(handoffLine);
+        this.conversationHistory.push({ role: 'assistant', content: handoffLine });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${handoffLine}`);
 
-      const isTransfer = fullResponse.includes('[TRANSFER_TO_HUMAN]');
-      const cleanResponse = fullResponse.replace(/\[TRANSFER_TO_HUMAN\]/gi, '').trim();
-
-      if (cleanResponse) {
-        this.conversationHistory.push({ role: 'assistant', content: cleanResponse });
-        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${cleanResponse}`);
-      }
-
-      // If the LLM triggered live human escalation, execute carrier transfer
-      if (isTransfer) {
-        console.log(`[Session] LLM response triggered [TRANSFER_TO_HUMAN]. Initiating carrier transfer to Dylan...`);
         const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 300);
         setTimeout(async () => {
           await transferCallToHuman({
@@ -960,44 +911,183 @@ export class VoiceSession {
           });
           await this.closeSession('Transferred to Human Property Advisor', 'Agent', 'TRANSFER');
         }, waitMs);
-        return cleanResponse;
+        return handoffLine;
       }
 
-      // Broadcast dynamic lead updates extracted so far from QualificationEngine
-      const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
-      const qualifier = activeQualifiers.get(qualifierKey);
-      if (qualifier) {
-        const state = qualifier.getState();
-        callEventsBroadcaster.broadcast({
-          type: 'lead_update',
-          streamSid: this.streamSid,
-          callerNumber: this.callerNumber,
-          timestamp: new Date().toISOString(),
-          data: {
-            config: state.config,
-            budget: state.budget,
-            intent: state.intent,
-            location: state.preferredLocation,
-            callerName: state.callerName,
-            isQualified: state.isQualified,
-            leadQuality: state.leadQuality,
-          },
-        });
+      // 3. Deterministic Script Engine Progression
+      const scriptResult = this.scriptEngine.getNextScriptLine(cleanedText);
+      if (scriptResult && scriptResult.handled !== false && scriptResult.response) {
+        const response = scriptResult.response;
+        this.conversationHistory.push({ role: 'user', content: cleanedText });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
+        await this.speakText(response);
+        this.conversationHistory.push({ role: 'assistant', content: response });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${response}`);
+
+        // Broadcast lead updates
+        const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
+        const qualifier = activeQualifiers.get(qualifierKey);
+        if (qualifier) {
+          qualifier.extractEntities(cleanedText);
+          const state = qualifier.getState();
+          callEventsBroadcaster.broadcast({
+            type: 'lead_update',
+            streamSid: this.streamSid,
+            callerNumber: this.callerNumber,
+            timestamp: new Date().toISOString(),
+            data: {
+              config: state.config,
+              budget: state.budget,
+              intent: state.intent,
+              location: state.preferredLocation,
+              callerName: state.callerName,
+              isQualified: state.isQualified,
+              leadQuality: state.leadQuality,
+            },
+          });
+        }
+
+        if (scriptResult.shouldClose) {
+          const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 400);
+          setTimeout(async () => {
+            await this.closeSession('Qualification Script Completed', 'Agent', '4000');
+          }, waitMs);
+        } else {
+          this.armDeadAirTimer();
+        }
+
+        return response;
       }
 
-      if (!abortSignal.aborted && fullResponse.trim()) {
-        this.armDeadAirTimer();
-      }
+      // 4. Off-script or unhandled utterance -> Route to LLM to answer briefly and re-ask the current script question
+      const currentQuestion = this.scriptEngine.getRepeatPromptForCurrentStep();
+      console.log(`[Session] Routing off-script query to LLM: "${cleanedText}" (Current question to re-ask: "${currentQuestion}")`);
 
-      return fullResponse.trim();
-    } catch (err: any) {
-      if (!abortSignal.aborted) {
-        console.error('[Session] Error during dialogue turn:', err);
+      this.conversationHistory.push({ role: 'user', content: cleanedText });
+      this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
+
+      // Create AbortController for interruption support
+      this.activeAbortController = new AbortController();
+      const abortSignal = this.activeAbortController.signal;
+
+      let sentenceBuffer = '';
+      let fullResponse = '';
+
+      const offScriptGuidance: ChatMessage = {
+        role: 'system',
+        content: `[DIRECTIVE: The caller asked an off-script question or made a comment: "${cleanedText}". Answer them politely in ONE short sentence (under 15 words) as Nisha Prasad. Then immediately re-ask: "${currentQuestion}". Do NOT monologue or invent project details.]`,
+      };
+      const messagesWithGuidance = [...this.conversationHistory, offScriptGuidance];
+
+      try {
+        const tokenStream = llmPipeline.streamResponse(
+          messagesWithGuidance,
+          this.callId,
+          this.callerNumber,
+          this.agentName,
+          abortSignal,
+          this.currentLanguage
+        );
+
+        for await (const token of tokenStream) {
+          if (abortSignal.aborted) break;
+
+          const tokenToAdd = (fullResponse && !fullResponse.endsWith(' ') && !/^[\s,.:;?!]/.test(token))
+            ? ` ${token}`
+            : token;
+          sentenceBuffer += tokenToAdd;
+          fullResponse += tokenToAdd;
+
+          if (isNaturalSentenceBoundary(sentenceBuffer)) {
+            const cleanSentence = sentenceBuffer.replace(/\[TRANSFER_TO_HUMAN\]/gi, '').trim();
+            if (cleanSentence.length > 0) {
+              await this.speakText(cleanSentence);
+            }
+            sentenceBuffer = '';
+          }
+        }
+
+        const cleanRemaining = sentenceBuffer.replace(/\[TRANSFER_TO_HUMAN\]/gi, '').trim();
+        if (cleanRemaining.length > 0 && !abortSignal.aborted) {
+          await this.speakText(cleanRemaining);
+        }
+
+        const isTransfer = fullResponse.includes('[TRANSFER_TO_HUMAN]');
+        let cleanResponse = fullResponse.replace(/\[TRANSFER_TO_HUMAN\]/gi, '').trim();
+
+        if (cleanResponse) {
+          // If LLM did not re-ask the step question, speak it explicitly to maintain script progression
+          const lowerResp = cleanResponse.toLowerCase();
+          const lowerQ = currentQuestion.toLowerCase().slice(0, 20);
+          if (!lowerResp.includes(lowerQ) && !isTransfer) {
+            cleanResponse = `${cleanResponse} ${currentQuestion}`;
+            await this.speakText(currentQuestion);
+          }
+          this.conversationHistory.push({ role: 'assistant', content: cleanResponse });
+          this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${cleanResponse}`);
+        }
+
+        if (isTransfer) {
+          console.log(`[Session] LLM response triggered [TRANSFER_TO_HUMAN]. Initiating carrier transfer to Dylan...`);
+          const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 300);
+          setTimeout(async () => {
+            await transferCallToHuman({
+              callUuid: this.callUuid || this.callSid,
+              streamSid: this.streamSid,
+              callerNumber: this.callerNumber,
+              reason: cleanedText,
+            });
+            await this.closeSession('Transferred to Human Property Advisor', 'Agent', 'TRANSFER');
+          }, waitMs);
+          return cleanResponse;
+        }
+
+        // Broadcast dynamic lead updates extracted so far from QualificationEngine
+        const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
+        const qualifier = activeQualifiers.get(qualifierKey);
+        if (qualifier) {
+          const state = qualifier.getState();
+          callEventsBroadcaster.broadcast({
+            type: 'lead_update',
+            streamSid: this.streamSid,
+            callerNumber: this.callerNumber,
+            timestamp: new Date().toISOString(),
+            data: {
+              config: state.config,
+              budget: state.budget,
+              intent: state.intent,
+              location: state.preferredLocation,
+              callerName: state.callerName,
+              isQualified: state.isQualified,
+              leadQuality: state.leadQuality,
+            },
+          });
+        }
+
+        if (!abortSignal.aborted && fullResponse.trim()) {
+          this.armDeadAirTimer();
+        }
+
+        return fullResponse.trim();
+      } catch (err: any) {
+        if (!abortSignal.aborted) {
+          console.error('[Session] Error during dialogue turn:', err);
+        }
+        return '';
       }
-      return '';
     } finally {
       this.activeAbortController = null;
       this.isProcessingUtterance = false;
+      if (this.pendingUtterance && !this.isClosed) {
+        const queuedText = this.pendingUtterance;
+        this.pendingUtterance = null;
+        console.log(`[Session] Dequeuing and processing pending utterance: "${queuedText.slice(0, 40)}"`);
+        setImmediate(() => {
+          this.processCallerUtterance(queuedText).catch((err) => {
+            console.error('[Session] Error processing queued utterance:', err);
+          });
+        });
+      }
     }
   }
 
@@ -1097,67 +1187,63 @@ export class VoiceSession {
     }
     this.inboundMulawChunks = [];
 
-    // Sync lead with QualificationEngine before releasing
     const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
-    const qualifier = activeQualifiers.get(qualifierKey);
-    if (qualifier) {
-      try {
-        await qualifier.syncLeadRecord();
-      } catch (err) {
-        console.warn('[Session] QualificationEngine sync notice:', err);
-      }
-    }
-    activeQualifiers.delete(qualifierKey);
-
-    if (this.deepgramWs && this.deepgramWs.readyState === WebSocket.OPEN) {
-      try {
-        this.deepgramWs.send(JSON.stringify({ type: 'CloseStream' }));
-        this.deepgramWs.close();
-      } catch {}
-    }
-
-    // Finalize audio recording
     let recordingUrl = '';
-    if (this.recorder && this.callId) {
-      try {
-        const recording = await this.recorder.finalize();
-        recordingUrl = recording.url;
-        updateLeadRecording(this.callId, recordingUrl);
-        console.log(`[Session] Call #${this.callId} audio recording finalized -> ${recordingUrl}`);
-      } catch (err: any) {
-        console.warn('[Session] Finalizing recording notice:', err.message);
-      }
-    }
-
-    // Generate call summary and update SQLite
     let finalSummary = 'Call ended.';
-    if (this.callId) {
-      try {
-        finalSummary = await llmPipeline.generateSummary(fullTranscript);
-        updateCall(
-          this.callId,
-          durationSeconds,
-          fullTranscript,
-          finalSummary,
-          recordingUrl,
-          this.hangupSource,
-          this.hangupCause,
-          this.hangupCauseCode
-        );
-        console.log(`[Database] Call record #${this.callId} updated with summary: "${finalSummary}"`);
-        await llmPipeline.extractAndStoreLearnings(this.callId, fullTranscript);
 
-        // Sync lead with recording and full turn-by-turn transcript to Google Sheets
-        const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
-        const qualifier = activeQualifiers.get(qualifierKey);
-        if (qualifier) {
-          qualifier.syncLeadRecord(recordingUrl, fullTranscript).catch((e: any) => {
-            console.warn('[Session] Post-call lead sync notice:', e.message);
-          });
-        }
-      } catch (err) {
-        console.error('[Session] Error finalizing call audit record:', err);
+    try {
+      if (this.deepgramWs && this.deepgramWs.readyState === WebSocket.OPEN) {
+        try {
+          this.deepgramWs.send(JSON.stringify({ type: 'CloseStream' }));
+          this.deepgramWs.close();
+        } catch {}
       }
+
+      // Finalize audio recording
+      if (this.recorder && this.callId) {
+        try {
+          const recording = await this.recorder.finalize();
+          recordingUrl = recording.url;
+          updateLeadRecording(this.callId, recordingUrl);
+          console.log(`[Session] Call #${this.callId} audio recording finalized -> ${recordingUrl}`);
+        } catch (err: any) {
+          console.warn('[Session] Finalizing recording notice:', err.message);
+        }
+      }
+
+      // Generate call summary and update SQLite
+      if (this.callId) {
+        try {
+          finalSummary = await llmPipeline.generateSummary(fullTranscript);
+          updateCall(
+            this.callId,
+            durationSeconds,
+            fullTranscript,
+            finalSummary,
+            recordingUrl,
+            this.hangupSource,
+            this.hangupCause,
+            this.hangupCauseCode
+          );
+          console.log(`[Database] Call record #${this.callId} updated with summary: "${finalSummary}"`);
+          await llmPipeline.extractAndStoreLearnings(this.callId, fullTranscript);
+        } catch (err) {
+          console.error('[Session] Error finalizing call audit record:', err);
+        }
+      }
+
+      // Sync lead with recording and full turn-by-turn transcript to Google Sheets
+      const qualifier = activeQualifiers.get(qualifierKey);
+      if (qualifier) {
+        try {
+          await qualifier.syncLeadRecord(recordingUrl, fullTranscript);
+          console.log(`[Session] Lead record synchronized with Google Sheets for ${this.callerNumber}`);
+        } catch (e: any) {
+          console.warn('[Session] Post-call lead sync notice:', e.message);
+        }
+      }
+    } finally {
+      activeQualifiers.delete(qualifierKey);
     }
 
     callEventsBroadcaster.broadcast({
@@ -1251,5 +1337,19 @@ export class VoiceSession {
 
   public getInitialGreeting(): string {
     return getScriptGreeting('Eric Dsouza');
+  }
+
+  public async playInitialGreeting(greetingText?: string): Promise<void> {
+    if (this.greetingStarted || this.isClosed) return;
+    this.greetingStarted = true;
+    if (this.greetingTimer) {
+      clearTimeout(this.greetingTimer);
+      this.greetingTimer = null;
+    }
+    const greeting = greetingText || this.getInitialGreeting();
+    this.greetingStartedAt = Date.now();
+    console.log(`[Session] Playing initial greeting (${Date.now() - this.startEventTime}ms after start): "${greeting}"`);
+    await this.speakText(greeting);
+    this.armDeadAirTimer();
   }
 }

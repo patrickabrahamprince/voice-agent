@@ -135,7 +135,8 @@ export class CallAudioRecorder {
       for (let i = 0; i < pcm.length; i++) {
         const target = offset + i;
         if (target < maxSampleIdx) {
-          const mixed = masterPcm[target] + pcm[i];
+          // Soft mix with 0.85 scaling factor on overlap to prevent digital clipping
+          const mixed = masterPcm[target] + Math.round(pcm[i] * 0.85);
           masterPcm[target] = mixed > 32767 ? 32767 : (mixed < -32768 ? -32768 : mixed);
         }
       }

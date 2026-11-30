@@ -291,7 +291,7 @@ export class LLMPipeline {
             Authorization: `Bearer ${openRouterKey}`,
             'Content-Type': 'application/json',
             'HTTP-Referer': 'https://getmoreos.com',
-            'X-Title': 'Trishul Mittal Palms Priya Voice Agent',
+            'X-Title': 'Nisha Prasad Voice Agent',
           },
           body: JSON.stringify({
             model: 'meta-llama/llama-3.3-70b-instruct',
