@@ -4,6 +4,7 @@ import { normalizeRealEstateText, isNaturalSentenceBoundary } from './normalizer
 import { llmPipeline, ChatMessage, activeQualifiers } from './llm.js';
 import { synthesizeNeuralSpeech, synthesizeTelephonyMulaw, mulawToWav, transcribeAudioTelephony } from './tts.js';
 import { createCall, updateCall, getCallerMemory, updateLeadRecording } from '../tools/db.js';
+import { sheetsService } from '../tools/sheets.js';
 import { callEventsBroadcaster } from './events.js';
 import { CallAudioRecorder } from './recorder.js';
 import { semanticTurnDetector, STANDALONE_VALID_ANSWERS } from './turn_detector.js';
@@ -88,14 +89,19 @@ export class VoiceSession {
   private conversationHistory: ChatMessage[] = [];
   private fullTranscriptLines: string[] = [];
   private isClosed: boolean = false;
+  private initialName: string = '';
 
-  constructor(telephonyWs: WebSocket, callerNumber?: string, callUuid?: string) {
+  constructor(telephonyWs: WebSocket, callerNumber?: string, callUuid?: string, initialName?: string) {
     this.telephonyWs = telephonyWs;
     if (callerNumber) {
       this.callerNumber = callerNumber;
     }
     if (callUuid) {
       this.callUuid = callUuid;
+    }
+    if (initialName && initialName.trim()) {
+      this.initialName = initialName.trim();
+      this.scriptEngine.setClientName(this.initialName);
     }
     this.setupTelephonyListeners();
   }
@@ -136,6 +142,39 @@ export class VoiceSession {
         }
 
         console.log(`[Session] Call started. StreamSid: ${this.streamSid}, Caller: ${this.callerNumber}`);
+
+        // Dynamically resolve contact/lead name from Plivo parameters, Google Sheets, or SQLite
+        let resolvedName: string | null = null;
+        const customName = msg.start?.customParameters?.name || msg.start?.customParameters?.Name || this.initialName;
+        if (customName && !['Eric', 'Eric Dsouza', 'Unknown', 'there', 'Valued Buyer'].includes(customName.trim())) {
+          resolvedName = customName.trim();
+        }
+
+        // Check SQLite persistent memory
+        if (!resolvedName && this.callerNumber && this.callerNumber !== '+91-9880012345') {
+          const memory = getCallerMemory(this.callerNumber);
+          if (memory.existingLead?.callerName && !['Valued Buyer', 'there', 'Caller', 'Unknown', 'Eric Dsouza', 'Eric'].includes(memory.existingLead.callerName)) {
+            resolvedName = memory.existingLead.callerName;
+            console.log(`[Session] Found contact name "${resolvedName}" in SQLite memory for ${this.callerNumber}`);
+          }
+        }
+
+        // Check Google Sheets leads table
+        if (!resolvedName && this.callerNumber && this.callerNumber !== '+91-9880012345') {
+          try {
+            const sheetLead = await sheetsService.lookupLeadByPhone(this.callerNumber);
+            if (sheetLead?.name) {
+              resolvedName = sheetLead.name;
+              console.log(`[Session] Found contact name "${resolvedName}" in Google Sheets for ${this.callerNumber}`);
+            }
+          } catch (e: any) {
+            console.warn('[Session] Google Sheet contact lookup notice:', e.message);
+          }
+        }
+
+        if (resolvedName) {
+          this.scriptEngine.setClientName(resolvedName);
+        }
 
         // Register in local SQLite database
         this.callId = createCall(this.streamSid, this.callerNumber, this.callUuid);
@@ -1355,7 +1394,8 @@ export class VoiceSession {
   }
 
   public getInitialGreeting(): string {
-    return getScriptGreeting('Eric Dsouza');
+    const clientName = this.scriptEngine.getClientName();
+    return getScriptGreeting(clientName || 'Eric Dsouza');
   }
 
   public async playInitialGreeting(greetingText?: string): Promise<void> {

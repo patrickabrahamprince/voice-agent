@@ -40,9 +40,13 @@ export function getTimeOfDayGreeting(): string {
 }
 
 export function getScriptGreeting(fullName: string = 'Eric Dsouza'): string {
-  const firstName = fullName.split(' ')[0] || 'Eric';
   const tod = getTimeOfDayGreeting();
-  return `Hi, am I speaking with ${fullName}? ${tod}, ${firstName}.`;
+  if (fullName && fullName.trim() && !['there', 'valued buyer', 'caller', 'unknown', ''].includes(fullName.trim().toLowerCase())) {
+    const trimmed = fullName.trim();
+    const firstName = trimmed.split(' ')[0] || trimmed;
+    return `Hi, am I speaking with ${trimmed}? ${tod}, ${firstName}.`;
+  }
+  return `Hello, ${tod}! I am Nisha Prasad from Mittal Palms. Just wanted to know are you currently looking for any investment options in Real Estate?`;
 }
 
 export interface QualificationData {
@@ -228,9 +232,12 @@ export class ScriptEngine {
       }
 
       this.currentStep = ScriptStep.CONFIRM_INTEREST;
+      const greetingAck = this.data.clientName && !['there', 'valued buyer', 'caller', 'unknown'].includes(this.data.clientName.toLowerCase())
+        ? `Great to connect with you, ${this.data.clientName}!`
+        : `Great to connect with you!`;
       return {
         handled: true,
-        response: `Great to connect with you, ${this.data.clientName}! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?`,
+        response: `${greetingAck} I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?`,
         step: ScriptStep.CONFIRM_INTEREST,
       };
     }

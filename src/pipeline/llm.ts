@@ -397,7 +397,7 @@ export class LLMPipeline {
   /**
    * Generates dynamic prompt with real-time few-shot learnings and caller memory context.
    */
-  getPromptWithLearnings(callerPhone?: string, agentName: string = 'Nisha Prasad', lastUserMsg?: string, currentLanguage: 'en' | 'hi' = 'en'): string {
+  getPromptWithLearnings(callerPhone?: string, agentName: string = 'Nisha Prasad', lastUserMsg?: string, currentLanguage: 'en' | 'hi' = 'en', contactName?: string): string {
     const learnings = getRecentLearnings(8);
     // Deduplicate learnings to avoid repeating identical bullets
     const uniqueLearnings = Array.from(new Set((learnings || []).map((l) => l.key_insight)))
@@ -408,9 +408,12 @@ export class LLMPipeline {
     let memoryContextBlock = '';
     if (callerPhone) {
       const memory = getCallerMemory(callerPhone);
-      const callerNameLine = memory.isReturningCaller && memory.existingLead?.callerName && memory.existingLead.callerName !== 'Valued Buyer' && memory.existingLead.callerName !== 'there'
-        ? `- Known Contact Name: ${memory.existingLead.callerName}`
-        : `- Known Contact Name: Eric Dsouza`;
+      const resolvedName = contactName || (memory.isReturningCaller && memory.existingLead?.callerName && memory.existingLead.callerName !== 'Valued Buyer' && memory.existingLead.callerName !== 'there'
+        ? memory.existingLead.callerName
+        : '');
+      const callerNameLine = resolvedName
+        ? `- Known Contact Name: ${resolvedName}`
+        : `- Contact: Inquiring Real Estate Buyer`;
 
       memoryContextBlock = `
 ========================================================================

@@ -44,6 +44,7 @@ class GoogleSheetsService {
   private privateKey: string;
   private sheetsClient: ReturnType<typeof google.sheets> | null = null;
   private headerInitialized: boolean = false;
+  private leadLookupCache = new Map<string, { data: { name: string; config?: string; budget?: string }; cachedAt: number }>();
 
   constructor() {
     this.sheetId = (process.env.GOOGLE_SHEET_ID || '').trim();
@@ -194,6 +195,65 @@ class GoogleSheetsService {
       leadId,
       syncedToSheets,
     };
+  }
+
+  /**
+   * Looks up a lead/contact name by phone number from Google Sheets.
+   * Matches the last 10 digits against any phone column, returns the contact name.
+   */
+  async lookupLeadByPhone(phoneNumber: string): Promise<{ name: string | null; config?: string; budget?: string } | null> {
+    if (!this.sheetsClient || !this.sheetId || !phoneNumber) return null;
+
+    const cleanSearch = phoneNumber.replace(/\D/g, '');
+    if (!cleanSearch) return null;
+    const last10 = cleanSearch.length >= 10 ? cleanSearch.slice(-10) : cleanSearch;
+
+    // Check memory cache first (TTL 5 minutes)
+    const cached = this.leadLookupCache.get(last10);
+    if (cached && Date.now() - cached.cachedAt < 300000) {
+      return cached.data;
+    }
+
+    try {
+      const response = await this.sheetsClient.spreadsheets.values.get({
+        spreadsheetId: this.sheetId,
+        range: 'A1:O500',
+      });
+
+      const rows = response.data.values;
+      if (!rows || rows.length < 2) return null;
+
+      const headers = rows[0].map((h: any) => (h || '').toString().toLowerCase().trim());
+      let phoneIdx = headers.findIndex((h: string) => h.includes('phone') || h.includes('mobile') || h.includes('contact'));
+      let nameIdx = headers.findIndex((h: string) => h === 'name' || h.includes('caller name') || h.includes('contact name') || h.includes('lead name') || h.includes('full name'));
+
+      if (phoneIdx === -1) phoneIdx = 1; // Default column B
+      if (nameIdx === -1) nameIdx = 2;   // Default column C
+
+      // Search from bottom up (most recent entry first)
+      for (let i = rows.length - 1; i >= 1; i--) {
+        const row = rows[i];
+        if (!row || row.length === 0) continue;
+
+        const rowPhone = (row[phoneIdx] || '').toString().replace(/\D/g, '');
+        if (rowPhone && (rowPhone.includes(last10) || last10.includes(rowPhone))) {
+          const rawName = (row[nameIdx] || '').toString().trim();
+          if (rawName && !['unknown', 'valued buyer', 'caller', 'there', 'null', 'undefined'].includes(rawName.toLowerCase())) {
+            const data = {
+              name: rawName,
+              config: (row[4] || '').toString().trim(),
+              budget: (row[7] || '').toString().trim(),
+            };
+            this.leadLookupCache.set(last10, { data, cachedAt: Date.now() });
+            return data;
+          }
+        }
+      }
+    } catch (err: any) {
+      console.warn('[GoogleSheets] lookupLeadByPhone notice:', err?.message || err);
+    }
+
+    return null;
   }
 
   async testConnection(): Promise<{ success: boolean; sheetTitle?: string; error?: string }> {

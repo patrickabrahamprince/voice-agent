@@ -285,10 +285,11 @@ app.all('/incoming-call', async (request: FastifyRequest, reply: FastifyReply) =
     } catch {}
   }
 
-  // Always return HTTP 200 + valid Voice XML with caller and callUuid parameters
+  // Always return HTTP 200 + valid Voice XML with caller, name, and callUuid parameters
+  const callerName = body.Name || body.name || query.Name || query.name || '';
   const streamUrlWithCaller = callerFrom && callerFrom !== 'Unknown'
-    ? `${streamUrl}?caller=${encodeURIComponent(callerFrom)}&callUuid=${encodeURIComponent(callUuid)}`
-    : `${streamUrl}?callUuid=${encodeURIComponent(callUuid)}`;
+    ? `${streamUrl}?caller=${encodeURIComponent(callerFrom)}&callUuid=${encodeURIComponent(callUuid)}${callerName ? `&name=${encodeURIComponent(callerName)}` : ''}`
+    : `${streamUrl}?callUuid=${encodeURIComponent(callUuid)}${callerName ? `&name=${encodeURIComponent(callerName)}` : ''}`;
   const xml = buildStreamResponse(streamUrlWithCaller);
   reply.header('Content-Type', 'text/xml');
   return reply.code(200).send(xml);
@@ -498,8 +499,9 @@ app.get('/media-stream', { websocket: true }, (socket: WebSocket, req: FastifyRe
   app.log.info({ ip: req.ip }, '[MediaStream] Incoming telephony WebSocket connected');
   const query = (req.query || {}) as any;
   const callerNumber = query.caller ? decodeURIComponent(query.caller) : undefined;
+  const callerName = query.name ? decodeURIComponent(query.name) : undefined;
   const callUuid = query.callUuid ? decodeURIComponent(query.callUuid) : undefined;
-  new VoiceSession(socket, callerNumber, callUuid);
+  new VoiceSession(socket, callerNumber, callUuid, callerName);
 });
 
 /**
