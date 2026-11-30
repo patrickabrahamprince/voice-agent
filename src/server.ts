@@ -1002,7 +1002,21 @@ function createVirtualSession(streamSid: string, callerNumber: string = '+91-988
     },
   };
 
-  const session = new VoiceSession(virtualSocket as unknown as WebSocket);
+  const session = new VoiceSession(virtualSocket as unknown as WebSocket, callerNumber);
+  
+  // Immediately register in callEventsBroadcaster so live poller sees status: 'active'
+  callEventsBroadcaster.broadcast({
+    type: 'call_started',
+    streamSid,
+    callerNumber,
+    timestamp: new Date().toISOString(),
+    data: {
+      agentName: 'Nisha Prasad',
+      greeting: session.getInitialGreeting(),
+      callSid: `sim_call_${Date.now()}`,
+    },
+  });
+
   virtualSocket.emit(
     'message',
     Buffer.from(

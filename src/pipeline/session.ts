@@ -1151,9 +1151,14 @@ export class VoiceSession {
     this.clearDeadAirTimer();
     if (this.isClosed) return;
 
+    // Browser simulated calls must never be prematurely terminated by carrier dead-air timer
+    if (this.streamSid.startsWith('sim_')) {
+      return;
+    }
+
     // Calculate when the agent will actually finish speaking on the PBX
     const timeUntilAgentDone = Math.max(0, this.agentSpeakingUntil - Date.now());
-    const silenceTimeoutMs = timeUntilAgentDone + 12000; // 12.0 seconds after agent finishes speaking
+    const silenceTimeoutMs = timeUntilAgentDone + 14000; // 14.0 seconds after agent finishes speaking
 
     this.deadAirTimer = setTimeout(async () => {
       if (
@@ -1182,7 +1187,14 @@ export class VoiceSession {
         this.fullTranscriptLines.push(`${this.agentName}: ${prompt}`);
         await this.speakText(prompt);
         this.armDeadAirTimer();
-      } else if (this.deadAirPromptCount >= 2) {
+      } else if (this.deadAirPromptCount === 2) {
+        const prompt = `Just checking if you can hear me, ${clientName}?`;
+
+        this.conversationHistory.push({ role: 'assistant', content: prompt });
+        this.fullTranscriptLines.push(`${this.agentName}: ${prompt}`);
+        await this.speakText(prompt);
+        this.armDeadAirTimer();
+      } else if (this.deadAirPromptCount >= 3) {
         const farewell = `I seem to be having trouble hearing you. Thank you for your time, ${clientName}. Have a wonderful day ahead! Goodbye.`;
 
         this.conversationHistory.push({ role: 'assistant', content: farewell });
@@ -1191,7 +1203,11 @@ export class VoiceSession {
 
         const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 500);
         this.deadAirCloseTimer = setTimeout(async () => {
-          await this.closeSession('Dead Air (Caller silent for >20s)', 'Timeout', 'TIMEOUT');
+          if (this.isProcessingUtterance || this.isAgentSpeaking || this.speechFramesCount > 0) {
+            console.log('[DeadAir Timer] Caller resumed speech before disconnect. Aborting termination.');
+            return;
+          }
+          await this.closeSession('Dead Air (Caller silent for >35s)', 'Timeout', 'TIMEOUT');
         }, waitMs);
       }
     }, silenceTimeoutMs);

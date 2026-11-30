@@ -2450,7 +2450,7 @@
               if (latest.leadInfo) {
                 handleLiveLeadUpdate({ data: latest.leadInfo });
               }
-            } else if (currentLiveStreamSid && (!latest || latest.status === 'ended')) {
+            } else if (currentLiveStreamSid && latest && latest.streamSid === currentLiveStreamSid && latest.status === 'ended') {
               handleLiveCallEnded({ streamSid: currentLiveStreamSid, data: latest });
               loadData();
             }
@@ -2523,11 +2523,13 @@
       appendLiveEventChip('call-start', '📞 Call Connected • Line 080 6434 8409 • ' + (event.callerNumber || ''));
 
       // Do NOT call appendLiveBubble here! handleLiveAgentSpeaking will append greeting when Priya speaks!
-      const initialAgent = event.data?.agentName || 'Priya';
+      const initialAgent = event.data?.agentName || 'Nisha Prasad';
       updateLiveAcousticStatus('speaking', initialAgent + ' Connecting...');
 
-      // Auto-switch to Live Feed view
-      switchTab('live');
+      // Auto-switch to Live Feed view only if not prevented and not an internal simulator call
+      if (!event.preventTabSwitch && !event.streamSid?.startsWith('sim_')) {
+        switchTab('live');
+      }
     }
 
     function handleLiveAgentSpeaking(event) {
@@ -4122,6 +4124,11 @@
           `;
         }
 
+        // Render on Live Feed (Tab 0) as well
+        if (typeof appendLiveBubble === 'function') {
+          appendLiveBubble('agent', 'Nisha Prasad', greeting, '+0.0s');
+        }
+
         const audioEnabled = isAudioActive();
         if (data.greetingAudioBase64 && audioEnabled && isSarvamActive()) {
           playBundledAudio(data.greetingAudioBase64, data.audioContentType, greeting);
@@ -4161,15 +4168,22 @@
       clientDialogueHistory.push({ role: 'user', content: text });
 
       const box = document.getElementById('dialogue-box');
-      box.innerHTML += `
-        <div class="bubble-wrapper caller">
-          <span class="bubble-sender-tag">You (Caller)</span>
-          <div class="bubble-card">
-            ${text}
+      if (box) {
+        box.innerHTML += `
+          <div class="bubble-wrapper caller">
+            <span class="bubble-sender-tag">You (Caller)</span>
+            <div class="bubble-card">
+              ${text}
+            </div>
           </div>
-        </div>
-      `;
-      box.scrollTop = box.scrollHeight;
+        `;
+        box.scrollTop = box.scrollHeight;
+      }
+
+      // Render on Tab 0 Live Feed as well
+      if (typeof appendLiveBubble === 'function') {
+        appendLiveBubble('caller', 'Customer', text);
+      }
 
       // Thinking indicator
       const tempId = 'thinking-' + Date.now();
@@ -4211,15 +4225,22 @@
         if (reply) {
           clientDialogueHistory.push({ role: 'assistant', content: reply });
           const agentTag = 'Nisha Prasad • Senior Executive';
-          box.innerHTML += `
-            <div class="bubble-wrapper agent">
-              <span class="bubble-sender-tag">${escapeHtml(agentTag)}</span>
-              <div class="bubble-card">
-                ${reply}
+          if (box) {
+            box.innerHTML += `
+              <div class="bubble-wrapper agent">
+                <span class="bubble-sender-tag">${escapeHtml(agentTag)}</span>
+                <div class="bubble-card">
+                  ${reply}
+                </div>
               </div>
-            </div>
-          `;
-          box.scrollTop = box.scrollHeight;
+            `;
+            box.scrollTop = box.scrollHeight;
+          }
+
+          // Also render on Tab 0 Live Feed
+          if (typeof appendLiveBubble === 'function') {
+            appendLiveBubble('agent', 'Nisha Prasad', reply);
+          }
 
           if (data.audioBase64 && audioEnabled && isSarvamActive()) {
             playBundledAudio(data.audioBase64, data.audioContentType, reply);
