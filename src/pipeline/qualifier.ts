@@ -1,5 +1,6 @@
 import { sheetsService } from '../tools/sheets.js';
 import { getCallerMemory, CallerMemoryContext } from '../tools/db.js';
+import { isValidName } from './script_engine.js';
 
 export interface LeadQualificationState {
   callId: number | null;
@@ -30,7 +31,7 @@ export class QualificationEngine {
     const existing = this.memory.existingLead;
     this.persona = persona;
 
-    const existingName = existing?.callerName && existing.callerName !== 'Valued Buyer' && existing.callerName !== 'there'
+    const existingName = existing?.callerName && isValidName(existing.callerName)
       ? existing.callerName
       : 'Eric Dsouza';
 
@@ -59,7 +60,7 @@ export class QualificationEngine {
   }
 
   public setCallerName(name: string): void {
-    if (name && name.trim()) {
+    if (name && name.trim() && isValidName(name.trim())) {
       this.state.callerName = name.trim();
     }
   }
@@ -92,7 +93,7 @@ export class QualificationEngine {
     bookingTimeline?: string | null;
     bestTimeToReach?: string | null;
   }): void {
-    if (data.clientName && !['Eric', 'Eric Dsouza', 'there', 'Valued Buyer'].includes(data.clientName)) {
+    if (data.clientName && !['Eric', 'Eric Dsouza'].includes(data.clientName) && (isValidName(data.clientName) || /^[a-zA-Z]+\d+$/.test(data.clientName))) {
       this.state.callerName = data.clientName;
     }
     if (data.propertyType) this.state.propertyType = data.propertyType;
@@ -146,8 +147,11 @@ export class QualificationEngine {
 
     // Caller Name
     const nameMatch = text.match(/(?:my name is|this is|i am|myself)\s+([a-z]+)/i);
-    if (nameMatch && nameMatch[1] && !['looking', 'calling', 'interested', 'exploring', 'here', 'okay', 'fine', 'good'].includes(nameMatch[1].toLowerCase())) {
-      this.state.callerName = nameMatch[1].charAt(0).toUpperCase() + nameMatch[1].slice(1).toLowerCase();
+    if (nameMatch && nameMatch[1]) {
+      const candidate = nameMatch[1].charAt(0).toUpperCase() + nameMatch[1].slice(1).toLowerCase();
+      if (isValidName(candidate)) {
+        this.state.callerName = candidate;
+      }
     }
 
     // 2 vs 3 BHK

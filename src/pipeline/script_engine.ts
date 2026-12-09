@@ -213,6 +213,24 @@ export function isOffScriptQuery(text: string): boolean {
   return false;
 }
 
+export function isValidName(name: string): boolean {
+  if (!name) return false;
+  const lower = name.toLowerCase().trim();
+  const BLOCK = new Set([
+    'actually', 'basically', 'honestly', 'literally', 'well', 'so', 'see', 'listen', 'just', 'like',
+    'okay', 'ok', 'yeah', 'yes', 'hi', 'hello', 'hmm', 'um', 'uh', 'sure', 'right',
+    'looking', 'interested', 'busy', 'speaking', 'calling', 'here', 'there', 'good', 'fine',
+    'available', 'ready', 'no', 'nope', 'not', 'nah', 'of', 'course', 'you', 'know', 'mean',
+    'valued', 'buyer', 'caller', 'unknown', 'wrong', 'someone', 'else',
+    'currently', 'still', 'really', 'very', 'also', 'already', 'done', 'free', 'haan', 'hanji'
+  ]);
+  if (BLOCK.has(lower)) return false;
+  if (lower.endsWith('ing')) return false;
+  if (lower.length < 2 || lower.length > 30) return false;
+  if (!/^[a-zA-Z ]+$/.test(name.trim())) return false;
+  return true;
+}
+
 export class ScriptEngine {
   private currentStep: ScriptStep = ScriptStep.GREETING;
   private awaitingNameAfterNo: boolean = false;
@@ -221,7 +239,8 @@ export class ScriptEngine {
   private data: QualificationData;
 
   constructor(clientName: string = 'Eric Dsouza') {
-    const firstName = clientName.split(' ')[0] || clientName;
+    const rawFirst = clientName.trim().split(' ')[0] || clientName;
+    const firstName = (isValidName(rawFirst) || /^[a-zA-Z]+\d+$/.test(rawFirst)) ? rawFirst : 'Eric';
     this.data = {
       clientName: firstName,
       isLooking: null,
@@ -240,7 +259,9 @@ export class ScriptEngine {
   public setClientName(name: string): void {
     if (name && name.trim()) {
       const firstName = name.trim().split(' ')[0] || name.trim();
-      this.data.clientName = firstName;
+      if (isValidName(firstName)) {
+        this.data.clientName = firstName;
+      }
     }
   }
 
@@ -539,35 +560,30 @@ export class ScriptEngine {
       let extractedName: string | null = null;
       if (nameMatch && nameMatch[1]) {
         const candidate = nameMatch[1].trim();
-        const lowerCand = candidate.toLowerCase();
-        const isGerundVerb = lowerCand.endsWith('ing') && !/\bmy name is\b/i.test(raw);
-        if (!commonWords.has(lowerCand) && !isGerundVerb) {
-          extractedName = candidate.charAt(0).toUpperCase() + candidate.slice(1).toLowerCase();
+        const formatted = candidate.charAt(0).toUpperCase() + candidate.slice(1).toLowerCase();
+        if (isValidName(formatted)) {
+          extractedName = formatted;
         }
       } else if (this.awaitingNameAfterNo) {
         // When explicitly asked "May I know who I am speaking with?", accept a short name reply (e.g. "Patrick" or "Patrick Abraham")
         const singleWords = raw.replace(/[^a-zA-Z\s]/g, '').trim().split(/\s+/).filter(Boolean);
         if (singleWords.length >= 1 && singleWords.length <= 3) {
-          const first = singleWords.find(w => !commonWords.has(w.toLowerCase()) && !w.toLowerCase().endsWith('ing'));
+          const first = singleWords.find(w => isValidName(w) && !commonWords.has(w.toLowerCase()));
           if (first) {
             extractedName = first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
           }
         }
       }
 
-      const fillerBlocklist = new Set([
-        'actually', 'basically', 'honestly', 'literally', 'well', 'so', 'listen', 'see',
-        'just', 'like', 'okay', 'ok', 'yeah', 'yes', 'hi', 'hello', 'hmm', 'um', 'uh', 'sure', 'right'
-      ]);
-      if (extractedName && !fillerBlocklist.has(extractedName.toLowerCase())) {
+      if (extractedName && isValidName(extractedName)) {
         this.data.clientName = extractedName;
         this.awaitingNameAfterNo = false;
       } else {
         const isNegativeIdentity = /\b(no|nope|nah|not really|not actually|not me|not him|not her|wrong person|wrong number|not\s+eric|someone else|he is not|she is not|not available)\b/i.test(text);
         if (isNegativeIdentity) {
           if (this.awaitingNameAfterNo) {
-            // Caller declined to share name -> continue politely without calling them Eric
-            this.data.clientName = 'there';
+            // Caller declined to share name -> keep existing lead name (Eric) and continue politely
+            if (!this.data.clientName) this.data.clientName = 'Eric';
             this.awaitingNameAfterNo = false;
             this.currentStep = ScriptStep.CONFIRM_INTEREST;
             return {
@@ -576,7 +592,7 @@ export class ScriptEngine {
               step: ScriptStep.CONFIRM_INTEREST,
             };
           }
-          this.data.clientName = 'there';
+          if (!this.data.clientName) this.data.clientName = 'Eric';
           this.awaitingNameAfterNo = true;
           return {
             handled: true,

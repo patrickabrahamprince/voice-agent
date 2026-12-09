@@ -15,6 +15,7 @@ import { verifyPlivoSignature, buildStreamResponse, logInboundCall, getPlivoConf
 import plivo from 'plivo';
 import { plivoClient } from './pipeline/transfer.js';
 import { callEventsBroadcaster, LiveCallEvent } from './pipeline/events.js';
+import { isValidName } from './pipeline/script_engine.js';
 import { OBJECTION_SCENARIOS } from './pipeline/objections.js';
 
 // Environment Validation: If TELEPHONY_PROVIDER=plivo and PLIVO_AUTH_ID is missing, crash on startup with clear error
@@ -1060,7 +1061,7 @@ app.post('/api/simulator/call', async (request: FastifyRequest<{ Body: { callerN
 
   // Check caller memory context
   const memory = getCallerMemory(callerNumber);
-  if (!callerName && memory.existingLead?.callerName && !['Valued Buyer', 'there', 'Caller', 'Unknown', 'Eric Dsouza', 'Eric'].includes(memory.existingLead.callerName)) {
+  if (!callerName && memory.existingLead?.callerName && !['Eric Dsouza', 'Eric'].includes(memory.existingLead.callerName) && isValidName(memory.existingLead.callerName)) {
     callerName = memory.existingLead.callerName;
   }
 
@@ -1068,7 +1069,7 @@ app.post('/api/simulator/call', async (request: FastifyRequest<{ Body: { callerN
   if (!callerName && callerNumber !== '+91-9880012345') {
     try {
       const sheetLead = await sheetsService.lookupLeadByPhone(callerNumber);
-      if (sheetLead?.name) {
+      if (sheetLead?.name && isValidName(sheetLead.name)) {
         callerName = sheetLead.name;
       }
     } catch {}

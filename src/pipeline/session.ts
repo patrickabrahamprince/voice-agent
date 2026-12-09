@@ -10,7 +10,7 @@ import { callEventsBroadcaster } from './events.js';
 import { CallAudioRecorder } from './recorder.js';
 import { semanticTurnDetector, STANDALONE_VALID_ANSWERS } from './turn_detector.js';
 import { isTransferIntent, transferCallToHuman, plivoClient } from './transfer.js';
-import { ScriptEngine, ScriptStep, getScriptGreeting, repairRealEstateStt } from './script_engine.js';
+import { ScriptEngine, ScriptStep, getScriptGreeting, repairRealEstateStt, isValidName } from './script_engine.js';
 
 function repairTelephonyTranscript(rawText: string): string {
   return repairRealEstateStt(rawText);
@@ -147,7 +147,7 @@ export class VoiceSession {
         // Check SQLite persistent memory
         if (!resolvedName && this.callerNumber && this.callerNumber !== '+91-9880012345') {
           const memory = getCallerMemory(this.callerNumber);
-          if (memory.existingLead?.callerName && !['Valued Buyer', 'there', 'Caller', 'Unknown', 'Eric Dsouza', 'Eric'].includes(memory.existingLead.callerName)) {
+          if (memory.existingLead?.callerName && !['Eric Dsouza', 'Eric'].includes(memory.existingLead.callerName) && isValidName(memory.existingLead.callerName)) {
             resolvedName = memory.existingLead.callerName;
             console.log(`[Session] Found contact name "${resolvedName}" in SQLite memory for ${this.callerNumber}`);
           }
@@ -157,7 +157,7 @@ export class VoiceSession {
         if (!resolvedName && this.callerNumber && this.callerNumber !== '+91-9880012345') {
           try {
             const sheetLead = await sheetsService.lookupLeadByPhone(this.callerNumber);
-            if (sheetLead?.name) {
+            if (sheetLead?.name && isValidName(sheetLead.name)) {
               resolvedName = sheetLead.name;
               console.log(`[Session] Found contact name "${resolvedName}" in Google Sheets for ${this.callerNumber}`);
             }
