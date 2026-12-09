@@ -512,12 +512,21 @@ export class ScriptEngine {
       // Check if caller introduced themselves with a name (e.g. "hi yes this is Patrick", "I am Patrick", "Patrick here")
       const nameMatch = raw.match(/\b(?:this is|i am|im|i'm|it's|its|my name is|speaking)\s+([a-zA-Z]+)\b/i) ||
                         raw.match(/\b([a-zA-Z]+)\s+(?:here|speaking)\b/i);
-      const commonWords = new Set(['yes', 'yeah', 'yep', 'no', 'nope', 'not', 'actually', 'here', 'speaking', 'haan', 'hanji', 'hello', 'hi', 'eric', 'good', 'fine', 'okay', 'sure', 'i', 'am', 'is', 'wrong', 'someone', 'else', 'calling']);
+      const commonWords = new Set([
+        'yes', 'yeah', 'yep', 'no', 'nope', 'not', 'actually', 'here', 'speaking', 'haan', 'hanji',
+        'hello', 'hi', 'eric', 'good', 'fine', 'okay', 'sure', 'i', 'am', 'is', 'wrong', 'someone',
+        'else', 'calling', 'looking', 'interested', 'exploring', 'trying', 'searching', 'asking',
+        'checking', 'wanting', 'needing', 'buying', 'investing', 'busy', 'driving', 'working',
+        'free', 'available', 'done', 'ready', 'just', 'currently', 'still', 'really', 'very',
+        'also', 'already', 'from', 'with', 'in', 'at', 'on', 'for', 'to', 'a', 'an', 'the'
+      ]);
 
       let extractedName: string | null = null;
       if (nameMatch && nameMatch[1]) {
         const candidate = nameMatch[1].trim();
-        if (!commonWords.has(candidate.toLowerCase())) {
+        const lowerCand = candidate.toLowerCase();
+        const isGerundVerb = lowerCand.endsWith('ing') && !/\bmy name is\b/i.test(raw);
+        if (!commonWords.has(lowerCand) && !isGerundVerb) {
           extractedName = candidate.charAt(0).toUpperCase() + candidate.slice(1).toLowerCase();
         }
       } else if (this.awaitingNameAfterNo) {
