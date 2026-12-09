@@ -102,7 +102,7 @@ class GoogleSheetsService {
         await this.sheetsClient.spreadsheets.values.update({
           spreadsheetId: this.sheetId,
           range: 'A1:O1',
-          valueInputOption: 'USER_ENTERED',
+          valueInputOption: 'RAW',
           requestBody: {
             values: [EXPECTED_HEADERS],
           },
@@ -176,7 +176,7 @@ class GoogleSheetsService {
         await this.sheetsClient.spreadsheets.values.append({
           spreadsheetId: this.sheetId,
           range: 'A:O',
-          valueInputOption: 'USER_ENTERED',
+          valueInputOption: 'RAW',
           insertDataOption: 'INSERT_ROWS',
           requestBody: {
             values: [rowValues],
