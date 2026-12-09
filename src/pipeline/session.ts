@@ -10,25 +10,10 @@ import { callEventsBroadcaster } from './events.js';
 import { CallAudioRecorder } from './recorder.js';
 import { semanticTurnDetector, STANDALONE_VALID_ANSWERS } from './turn_detector.js';
 import { isTransferIntent, transferCallToHuman, plivoClient } from './transfer.js';
-import { ScriptEngine, ScriptStep, getScriptGreeting } from './script_engine.js';
+import { ScriptEngine, ScriptStep, getScriptGreeting, repairRealEstateStt } from './script_engine.js';
 
 function repairTelephonyTranscript(rawText: string): string {
-  if (!rawText) return '';
-  let text = rawText;
-
-  // Collapse spaced STT transcriptions like "2 B H K" -> "2 BHK"
-  text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
-
-  // 4 BHK misrecognitions (e.g., "FORE VHK", "for vhk", "poor wage", "four wage")
-  text = text.replace(/\b(fore|for|poor|pour|foor)\s*(vhk|vhks|wage|wages|bhk|bhks|phk)\b/gi, '4 BHK');
-
-  // 3 BHK misrecognitions
-  text = text.replace(/\b(tree|free)\s*(vhk|bhk|phk)\b/gi, '3 BHK');
-
-  // 2 BHK misrecognitions
-  text = text.replace(/\b(tool with you|tool with u|to bhk|too bhk|two vhk)\b/gi, '2 BHK');
-
-  return text;
+  return repairRealEstateStt(rawText);
 }
 
 export class VoiceSession {

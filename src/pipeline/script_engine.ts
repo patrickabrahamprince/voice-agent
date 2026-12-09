@@ -71,6 +71,84 @@ export interface ScriptLineResult {
   currentQuestion?: string;
 }
 
+const WORD_TO_DIGIT: Record<string, string> = {
+  one: '1',
+  two: '2',
+  to: '2',
+  too: '2',
+  three: '3',
+  tree: '3',
+  free: '3',
+  four: '4',
+  for: '4',
+  fore: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  ate: '8',
+  nine: '9',
+  ten: '10',
+  twenty: '20',
+  thirty: '30',
+  forty: '40',
+  fifty: '50',
+  sixty: '60',
+  seventy: '70',
+  eighty: '80',
+  ninety: '90',
+};
+
+/**
+ * Repairs common Indian-English Web Speech & Telephony STT mishearings for real estate vocabulary:
+ * - "two cross" / "to cross" / "2 cores" / "two crows" -> "2 crores"
+ * - "70 lacks" / "50 lucks" / "80 locks" -> "70 lakhs"
+ * - "nothing and mine" / "nothing in mine" -> "nothing in mind"
+ * - "3 BH" / "2 B H K" -> "3 BHK" / "2 BHK"
+ */
+export function repairRealEstateStt(rawText: string): string {
+  if (!rawText) return '';
+  let text = rawText;
+
+  // 1. "nothing and mine" / "nothing in mine" / "no thing in mind" -> "nothing in mind"
+  text = text.replace(/\b(nothing|no\s*thing)\s+(and|in|on)\s+(mine|mind)\b/gi, 'nothing in mind');
+
+  // 2. BHK variations ("2 B H K", "3 BH", "fore vhk", "tree bhk", "to bhk")
+  text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
+  text = text.replace(/\b(\d+)\s*b\s*h\b(?![a-z])/gi, '$1 BHK');
+  text = text.replace(/\b(fore|for|poor|pour|foor)\s*(vhk|vhks|wage|wages|bhk|bhks|phk)\b/gi, '4 BHK');
+  text = text.replace(/\b(tree|free)\s*(vhk|bhk|phk)\b/gi, '3 BHK');
+  text = text.replace(/\b(tool with you|tool with u|to bhk|too bhk|two vhk)\b/gi, '2 BHK');
+
+  // 3. Crore phonetic mishearings ("two cross", "to cross", "1.5 cores", "three crows", "two croze")
+  text = text.replace(
+    /\b(one|two|to|too|three|tree|free|four|for|fore|five|six|seven|eight|ate|nine|ten|\d+(?:\.\d+)?)\s*(cross|croze|crows|crow|cores|core|corps|cror|krore|krores|roar|roars)\b/gi,
+    (_m, numRaw: string) => {
+      const key = numRaw.toLowerCase();
+      const num = WORD_TO_DIGIT[key] || numRaw;
+      return `${num} ${num === '1' ? 'crore' : 'crores'}`;
+    }
+  );
+
+  // Also normalize standard word numbers before real "crore/crores/cr" ("two crores" -> "2 crores")
+  text = text.replace(
+    /\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+(cr|crore|crores)\b/gi,
+    (_m, numRaw: string, unit: string) => `${WORD_TO_DIGIT[numRaw.toLowerCase()] || numRaw} ${unit}`
+  );
+
+  // 4. Lakh phonetic mishearings ("70 lacks", "fifty lucks", "80 locks", "60 lax")
+  text = text.replace(
+    /\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d+(?:\.\d+)?)\s*(lacks|lack|lucks|luck|locks|lock|lax|legs|laps)\b/gi,
+    (_m, numRaw: string) => {
+      const key = numRaw.toLowerCase();
+      const num = WORD_TO_DIGIT[key] || numRaw;
+      return `${num} lakhs`;
+    }
+  );
+
+  return text;
+}
+
 /**
  * Checks if the caller utterance contains an off-script question or general inquiry
  * that should be answered by the conversational LLM rather than being force-accepted as a slot answer.
@@ -104,6 +182,7 @@ export class ScriptEngine {
   private currentStep: ScriptStep = ScriptStep.GREETING;
   private awaitingNameAfterNo: boolean = false;
   private fragmentRetriesOnStep: number = 0;
+  private clarificationRetriesOnStep: number = 0;
   private data: QualificationData;
 
   constructor(clientName: string = 'Eric Dsouza') {
@@ -302,8 +381,16 @@ export class ScriptEngine {
    * Returns the next script line with warm human acknowledgment based on what the caller said.
    */
   public getNextScriptLine(userText: string): ScriptLineResult {
-    const raw = (userText || '').trim();
+    const raw = repairRealEstateStt((userText || '').trim());
     const text = raw.toLowerCase();
+    const prevStep = this.currentStep;
+    const finalize = (res: ScriptLineResult): ScriptLineResult => {
+      if (this.currentStep !== prevStep) {
+        this.clarificationRetriesOnStep = 0;
+        this.fragmentRetriesOnStep = 0;
+      }
+      return res;
+    };
 
     // 1. TRAI / DND & Opt-out detection
     const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|remove my number|don't ever call|dont ever call|mat call karo|phone mat karo)\b/i.test(text);
@@ -600,15 +687,27 @@ export class ScriptEngine {
         };
       }
 
-      const hasPropertyKeyword = /\b(apartment|apartments|flat|flats|villa|villas|plot|plots|land|house|row house|commercial|any|anything|either|both|\d+\s*bhk)\b/i.test(text);
+      const hasPropertyKeyword = /\b(apartment|apartments|flat|flats|villa|villas|plot|plots|land|house|row house|commercial|any|anything|either|both|nothing in mind|no preference|\d+\s*bhk)\b/i.test(text);
       if (!hasPropertyKeyword) {
-        return {
+        if (this.clarificationRetriesOnStep < 1) {
+          this.clarificationRetriesOnStep++;
+          return {
+            handled: true,
+            response: 'Could you tell me if you are looking for an apartment, plot, or villa?',
+            step: this.currentStep,
+          };
+        }
+        // Never trap caller in a repeat loop — accept open preference and advance!
+        this.data.propertyType = raw || 'Open';
+        this.currentStep = ScriptStep.Q2_BEDROOMS;
+        return finalize({
           handled: true,
-          response: 'Could you tell me if you are looking for an apartment, plot, or villa?',
-          step: this.currentStep,
-        };
+          response: 'Got it, noted! How many bedrooms are you looking for?',
+          step: ScriptStep.Q2_BEDROOMS,
+        });
       }
 
+      this.clarificationRetriesOnStep = 0;
       this.data.propertyType = raw;
 
       let ack = 'Got it, noted!';
@@ -681,7 +780,7 @@ export class ScriptEngine {
         };
       }
 
-      const hasBedrooms = /\b(\d+\s*bhk|\d+\s*bed|one|two|three|four|five|1|2|3|4|5|studio|any|flexible|anything)\b/i.test(text);
+      const hasBedrooms = /\b(\d+\s*bhk|\d+\s*bed|one|two|three|four|five|1|2|3|4|5|studio|any|flexible|anything|nothing in mind|no preference)\b/i.test(text);
       if (!hasBedrooms) {
         if (isOffScriptQuery(text)) {
           return {
@@ -691,13 +790,24 @@ export class ScriptEngine {
             currentQuestion: 'How many bedrooms are you looking for?',
           };
         }
-        return {
+        if (this.clarificationRetriesOnStep < 1) {
+          this.clarificationRetriesOnStep++;
+          return {
+            handled: true,
+            response: 'How many bedrooms would you prefer, such as 2 BHK, 3 BHK, or 4 BHK?',
+            step: this.currentStep,
+          };
+        }
+        this.data.bedrooms = raw || 'Flexible';
+        this.currentStep = ScriptStep.Q3_SIZE;
+        return finalize({
           handled: true,
-          response: 'How many bedrooms would you prefer, such as 2 BHK, 3 BHK, or 4 BHK?',
-          step: this.currentStep,
-        };
+          response: 'Got it, noted! Any particular size in mind?',
+          step: ScriptStep.Q3_SIZE,
+        });
       }
 
+      this.clarificationRetriesOnStep = 0;
       this.data.bedrooms = raw;
       let ack = 'Understood!';
       if (text.includes('3') || text.includes('three')) {
@@ -722,7 +832,7 @@ export class ScriptEngine {
 
     // Step 4 -> Step 5 (Q3 answered -> Q4 Purpose: Self-use or investment)
     if (this.currentStep === ScriptStep.Q3_SIZE) {
-      const hasSize = /\b(\d+|sq\s*ft|sqft|sft|square\s*feet|feet|big|small|compact|spacious|any|standard|not sure|dont know|don't know|anything|no idea|open|flexible|whatever)\b/i.test(text);
+      const hasSize = /\b(\d+|sq\s*ft|sqft|sft|square\s*feet|feet|big|small|compact|spacious|any|standard|not sure|dont know|don't know|anything|nothing|nothing in mind|no idea|no preference|open|flexible|whatever)\b/i.test(text);
       if (!hasSize && isOffScriptQuery(text)) {
         return {
           handled: false,
@@ -734,7 +844,7 @@ export class ScriptEngine {
 
       this.data.sizeInMind = raw;
       let ack = 'Understood!';
-      if (/\b(any|anything|not sure|dont know|don't know|no idea|open|standard|flexible|whatever)\b/i.test(text)) {
+      if (/\b(any|anything|nothing|nothing in mind|no preference|not sure|dont know|don't know|no idea|open|standard|flexible|whatever)\b/i.test(text)) {
         ack = 'Flexible on the size, got it!';
       } else if (/\d+/.test(text)) {
         const numMatch = raw.match(/(\d+[\d,]*\s*(?:sq\s*ft|sqft|sft|square\s*feet|feet)?)/i);
@@ -791,7 +901,7 @@ export class ScriptEngine {
 
     // Step 6 -> Step 7 (Q5 answered -> Q6 Location)
     if (this.currentStep === ScriptStep.Q5_BUDGET) {
-      const hasBudget = /\b(\d+|lakh|lakhs|lac|lacs|cr|crore|crores|k|thousand|million|flexible|depends|not decided|not sure|dont know|don't know|any|open|whatever|anything)\b/i.test(text);
+      const hasBudget = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|lakh|lakhs|lac|lacs|cr|crore|crores|k|thousand|million|flexible|depends|not decided|not fixed|haven't decided|havent decided|not sure|dont know|don't know|nothing|nothing in mind|no budget|no limit|no preference|any|open|whatever|anything)\b/i.test(text);
       if (!hasBudget) {
         if (isOffScriptQuery(text)) {
           return {
@@ -801,19 +911,32 @@ export class ScriptEngine {
             currentQuestion: 'May I know your budget?',
           };
         }
-        return {
+        if (this.clarificationRetriesOnStep < 1) {
+          this.clarificationRetriesOnStep++;
+          return {
+            handled: true,
+            response: 'Could you share your approximate budget range, such as in lakhs or crores?',
+            step: this.currentStep,
+          };
+        }
+        // Never trap caller in a budget loop — note flexible/open and move to location!
+        this.clarificationRetriesOnStep = 0;
+        this.data.budget = raw || 'Flexible';
+        this.currentStep = ScriptStep.Q6_LOCATION;
+        return finalize({
           handled: true,
-          response: 'Could you share your approximate budget range, such as in lakhs or crores?',
-          step: this.currentStep,
-        };
+          response: 'Got it, noted on the budget! Which location do you prefer?',
+          step: ScriptStep.Q6_LOCATION,
+        });
       }
 
+      this.clarificationRetriesOnStep = 0;
       this.data.budget = raw;
       let ack = 'Got it, noted on the budget!';
-      if (/\b(flexible|depends|not decided|no limit|open|not sure|dont know|don't know)\b/i.test(text)) {
+      if (/\b(flexible|depends|not decided|not fixed|haven't decided|havent decided|no limit|no budget|nothing|nothing in mind|no preference|open|not sure|dont know|don't know)\b/i.test(text)) {
         ack = 'Flexible on the budget, understood!';
       } else if (/\b(cr|crore|crores)\b/i.test(text)) {
-        const cleanBudget = raw.replace(/^(any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
+        const cleanBudget = raw.replace(/^(i just said|i said|it is|its|it's|my budget is|any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
         if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
           ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
         } else {

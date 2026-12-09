@@ -2432,11 +2432,12 @@
                 latest.isAgentSpeaking ? ((latest.agentName || 'Priya') + ' Speaking...') : 'Customer Speaking...'
               );
 
-              // Render live speech bubbles
+              // Render only newly appended live speech bubbles from poller
               if (latest.transcript && Array.isArray(latest.transcript)) {
-                latest.transcript.forEach(t => {
-                  if (t.text) {
+                latest.transcript.forEach((t, idx) => {
+                  if (idx >= renderedPollerTranscriptIndex && t.text) {
                     appendLiveBubble(t.role, t.role === 'agent' ? (latest.agentName || 'Priya') : 'Customer', t.text);
+                    renderedPollerTranscriptIndex = idx + 1;
                   }
                 });
               }
@@ -2458,6 +2459,7 @@
       currentLiveStreamSid = event.streamSid;
       liveCallStartTime = Date.now();
       renderedLiveBubbleKeys.clear();
+      renderedPollerTranscriptIndex = 0;
 
       // Update banner & badges
       const banner = document.getElementById('live-banner');
@@ -2924,7 +2926,8 @@
       });
     }
 
-    const renderedLiveBubbleKeys = new Set();
+    const renderedLiveBubbleKeys = new Map();
+    let renderedPollerTranscriptIndex = 0;
 
     function appendLiveBubble(role, author, text, elapsedSecStr) {
       const feed = document.getElementById('live-dialogue-feed');
@@ -2936,9 +2939,12 @@
       const cleanText = text.trim();
       const normalizeCompare = (s) => (s || '').toLowerCase().replace(/[\s\-_.,?!']/g, '');
 
-      // Strict global deduplication: prevent repeating identical bubbles from poll cycles or duplicate SSE
+      // Time-windowed deduplication (2.5s): prevents duplicate SSE + HTTP + poller bubbles for the SAME turn,
+      // while still allowing legitimate repeated prompts or repeated "Yes" answers on later turns!
       const key = `${role}:${normalizeCompare(cleanText)}`;
-      if (renderedLiveBubbleKeys.has(key)) {
+      const now = Date.now();
+      const lastSeenAt = renderedLiveBubbleKeys.get(key);
+      if (lastSeenAt && (now - lastSeenAt) < 2500) {
         return;
       }
 
@@ -2950,19 +2956,19 @@
         if (lastText) {
           const normLast = normalizeCompare(lastText);
           const normCurr = normalizeCompare(cleanText);
-          if (normLast === normCurr) {
-            return; // exact identical duplicate event
+          if (normLast === normCurr && lastSeenAt && (now - lastSeenAt) < 3500) {
+            return; // exact identical duplicate event for same turn
           }
-          if (normCurr.startsWith(normLast)) {
+          if (normCurr.startsWith(normLast) && lastSeenAt && (now - lastSeenAt) < 3500) {
             // streaming update: replace with longer completed text
             lastEl.innerText = cleanText;
-            renderedLiveBubbleKeys.add(key);
+            renderedLiveBubbleKeys.set(key, now);
             return;
           }
         }
       }
 
-      renderedLiveBubbleKeys.add(key);
+      renderedLiveBubbleKeys.set(key, now);
 
       const time = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const elapsed = elapsedSecStr || (liveCallStartTime ? `+${((Date.now() - liveCallStartTime) / 1000).toFixed(1)}s` : '');
