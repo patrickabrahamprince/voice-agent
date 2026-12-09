@@ -960,8 +960,35 @@ export class VoiceSession {
         return handoffLine;
       }
 
-      // 3. Deterministic Script Engine Progression
+      // 3. Deterministic Script Engine Progression (with Intent Layer)
       const scriptResult = this.scriptEngine.getNextScriptLine(cleanedText);
+      if (scriptResult && scriptResult.intent === 'STOP_DND') {
+        markNumberDnd(this.callerNumber, cleanedText);
+        if (this.qualifier) this.qualifier.markDnd();
+      }
+      if (scriptResult && scriptResult.intent === 'TRANSFER') {
+        if (this.transferTriggered) {
+          console.log('[Session] Transfer already triggered for this call, ignoring duplicate.');
+          return '';
+        }
+        this.transferTriggered = true;
+        this.conversationHistory.push({ role: 'user', content: cleanedText });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
+        await this.speakText(scriptResult.response);
+        this.conversationHistory.push({ role: 'assistant', content: scriptResult.response });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${scriptResult.response}`);
+        const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 300);
+        setTimeout(async () => {
+          await transferCallToHuman({
+            callUuid: this.callUuid || this.callSid,
+            streamSid: this.streamSid,
+            callerNumber: this.callerNumber,
+            reason: cleanedText,
+          });
+          await this.closeSession('Transferred to Human Property Advisor', 'Agent', 'TRANSFER');
+        }, waitMs);
+        return scriptResult.response;
+      }
       if (scriptResult && scriptResult.handled !== false && scriptResult.response) {
         const response = scriptResult.response;
         this.conversationHistory.push({ role: 'user', content: cleanedText });

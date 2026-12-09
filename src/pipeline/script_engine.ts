@@ -69,6 +69,8 @@ export interface ScriptLineResult {
   step: ScriptStep;
   shouldClose?: boolean;
   currentQuestion?: string;
+  intent?: string;
+  language?: string;
 }
 
 const WORD_TO_DIGIT: Record<string, string> = {
@@ -236,6 +238,7 @@ export class ScriptEngine {
   private awaitingNameAfterNo: boolean = false;
   private fragmentRetriesOnStep: number = 0;
   private clarificationRetriesOnStep: number = 0;
+  private vagueRetriesOnStep: number = 0;
   private data: QualificationData;
 
   constructor(clientName: string = 'Eric Dsouza') {
@@ -324,16 +327,22 @@ export class ScriptEngine {
     }
 
     if (!this.data.budget) {
-      const budgetMatches = [...normalized.matchAll(/(\d+(\.\d+)?)\s*(crore|lakh)/gi)];
-      if (budgetMatches.length > 0) {
-        const last = budgetMatches[budgetMatches.length - 1];
-        this.data.budget = `${last[1]} ${last[3].toLowerCase() === 'crore' ? 'Cr' : 'Lakh'}`;
+      const rangeMatch = normalized.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*(crore|lakh)/i);
+      if (rangeMatch) {
+        this.data.budget = `${rangeMatch[1]} to ${rangeMatch[2]} ${rangeMatch[3].toLowerCase() === 'crore' ? 'Cr' : 'Lakh'}`;
         count++;
       } else {
-        const budgetMatch = normalized.match(/\b((?:under|below|around|upto|up to|between|within)?\s*\d+(?:\.\d+)?(?:\s*(?:to|-)\s*\d+(?:\.\d+)?)?\s*(?:cr|crore|crores|lakh|lakhs|lac|lacs|k))\b/i);
-        if (budgetMatch && budgetMatch[1]) {
-          this.data.budget = budgetMatch[1].trim();
+        const budgetMatches = [...normalized.matchAll(/(\d+(\.\d+)?)\s*(crore|lakh)/gi)];
+        if (budgetMatches.length > 0) {
+          const last = budgetMatches[budgetMatches.length - 1];
+          this.data.budget = `${last[1]} ${last[3].toLowerCase() === 'crore' ? 'Cr' : 'Lakh'}`;
           count++;
+        } else {
+          const budgetMatch = normalized.match(/\b((?:under|below|around|upto|up to|between|within)?\s*\d+(?:\.\d+)?(?:\s*(?:to|-)\s*\d+(?:\.\d+)?)?\s*(?:cr|crore|crores|lakh|lakhs|lac|lacs|k))\b/i);
+          if (budgetMatch && budgetMatch[1]) {
+            this.data.budget = budgetMatch[1].trim();
+            count++;
+          }
         }
       }
     }
@@ -454,66 +463,205 @@ export class ScriptEngine {
       if (this.currentStep !== prevStep) {
         this.clarificationRetriesOnStep = 0;
         this.fragmentRetriesOnStep = 0;
+        this.vagueRetriesOnStep = 0;
       }
       return res;
     };
 
-    // 1. TRAI / DND & Opt-out detection
-    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|remove my number|delete my number|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo)\b/i.test(text);
+    // Pre-extract any inline entities ONLY when an interruptive intent (callback/busy/transfer) is about to short-circuit
+    const hasCallbackPhrase = /\b(call me|call back|callback|call later|call tomorrow|call.*evening|call.*morning|your agent.*call|agent.*call me|have.*call me|give me a call)\b/i.test(text);
+    const hasTransferPhrase = /\b(talk to.*human|real person|connect me|transfer|human agent|manager|senior|someone senior|let me talk)\b/i.test(text);
+    const isBusy = /\b(i am busy|i'm busy|im busy|busy|driving|in a meeting|in meeting|can't talk|cant talk|talk later|not a good time|not.*good time|in office|some other time|baad mein)\b/i.test(text);
+    if ((hasCallbackPhrase || isBusy || (hasTransferPhrase && !hasCallbackPhrase)) && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
+      this.extractInlineEntities(raw);
+    }
+
+    // === FULL INTENT LAYER (runs BEFORE slot-filling on EVERY turn; Intent always wins) ===
+
+    // A. STOP / DND - Highest priority
+    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|stop|remove me|remove my number|delete my number|delete.*number|not interested|no need|don't want|dont want|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo|nahi chahiye|nahin chahiye)\b/i.test(text);
     if (isExplicitDnd) {
       this.currentStep = ScriptStep.COMPLETED;
-      return {
+      const isPoliteOptOut = /\b(not interested|no need)\b/i.test(text);
+      return finalize({
         handled: true,
-        response: `Sure, I won't call you again. Goodbye.`,
+        intent: 'STOP_DND',
+        response: isPoliteOptOut
+          ? 'I completely understand. Thank you for your time, I won\'t call again. Have a good day.'
+          : 'Understood, I won\'t call again. Have a good day.',
         step: ScriptStep.COMPLETED,
         shouldClose: true,
+      });
+    }
+
+    // B. WRONG NUMBER / NOT THE PERSON (outside GREETING or explicit "wrong number")
+    if (/\b(wrong number|you.*wrong)\b/i.test(text) || (this.currentStep > ScriptStep.GREETING && /\b(not eric|who is this|who are you)\b/i.test(text))) {
+      const targetName = this.isKnownName() ? this.data.clientName : 'Eric';
+      if (this.awaitingNameAfterNo) {
+        this.currentStep = ScriptStep.COMPLETED;
+        return finalize({
+          handled: true,
+          intent: 'WRONG_NUMBER',
+          response: 'Sorry for the trouble. Have a wonderful day ahead! Goodbye.',
+          step: ScriptStep.COMPLETED,
+          shouldClose: true,
+        });
+      }
+      this.awaitingNameAfterNo = true;
+      this.currentStep = ScriptStep.GREETING;
+      return {
+        handled: true,
+        intent: 'WRONG_NUMBER',
+        response: `Sorry for the trouble, is this ${targetName}? If not, may I know who I'm speaking with?`,
+        step: ScriptStep.GREETING,
       };
     }
 
-    const isOptOut = /\b(not interested|wrong number|no need|not looking|nahi chahiye|nahin chahiye)\b/i.test(text);
-    if (isOptOut) {
-      this.currentStep = ScriptStep.COMPLETED;
-      const namePart = this.isKnownName() ? ` ${this.data.clientName}` : '';
+    // C. TRANSFER / HUMAN NOW (exclude callback requests like "call me" / "your agent can give me a call")
+    if (hasTransferPhrase && !hasCallbackPhrase) {
       return {
         handled: true,
-        response: `I completely understand. Thank you for your time${namePart}, have a wonderful day ahead. Goodbye!`,
-        step: ScriptStep.COMPLETED,
-        shouldClose: true,
+        intent: 'TRANSFER',
+        response: 'Certainly, connecting you to our advisor right now.',
+        step: this.currentStep,
       };
     }
 
-    // 1.5 Busy / Callback / WhatsApp deferral across ANY step (stop pushing questions and book callback!)
-    const isBusy = /\b(i am busy|i'm busy|im busy|busy right now|in a meeting|driving|call later|call me later|call back|call you back|talk later|not a good time|some other time|baad mein|abhi busy)\b/i.test(text);
+    // D. CALLBACK LATER
+    if (hasCallbackPhrase && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
+      this.currentStep = ScriptStep.BEST_TIME_TO_REACH;
+      return finalize({
+        handled: true,
+        intent: 'CALLBACK',
+        response: 'Absolutely, I\'ll have our advisor call you back. What time works best for you - today evening or tomorrow morning?',
+        step: ScriptStep.BEST_TIME_TO_REACH,
+      });
+    }
+
+    // E. BUSY / CAN'T TALK NOW
     if (isBusy && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
       this.currentStep = ScriptStep.BEST_TIME_TO_REACH;
-      this.fragmentRetriesOnStep = 0;
-      return {
+      return finalize({
         handled: true,
-        response: 'I completely understand, sorry for the interruption! When would be a convenient time for us to call you back?',
+        intent: 'BUSY',
+        response: 'No problem, when should I call back?',
         step: ScriptStep.BEST_TIME_TO_REACH,
-      };
+      });
     }
 
     const isWhatsAppOnly = /\b(send (me )?(on )?whatsapp|share (me )?(details )?(on |via )?whatsapp|whatsapp (me|details)|just whatsapp|send details on whatsapp)\b/i.test(text);
     if (isWhatsAppOnly && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
       this.currentStep = ScriptStep.BEST_TIME_TO_REACH;
-      this.fragmentRetriesOnStep = 0;
-      return {
+      return finalize({
         handled: true,
+        intent: 'CALLBACK',
         response: 'Certainly, I will have our team share the details on WhatsApp! What time works best for a quick follow-up call?',
         step: ScriptStep.BEST_TIME_TO_REACH,
-      };
+      });
     }
 
-    // 2. Repeat request detection (never match bare "what" inside "what's the price?")
-    const isRepeat = /\b(repeat|say that again|say again|tell again|tell me again|speak again|what did you say|what did u say|what was that|what did you tell|what did you ask|pardon|pardon me|come again|didn't hear|didnt hear|did not hear|didn't catch|didnt catch|could you repeat|can you repeat|can u repeat|please repeat|repeat please|repeat that|repeat question|ask again|once more|(?:one|1) more time|excuse me|phir se bolo|dobara bolo|kya bola|dobara bataiye|phir se bataiye)\b/i.test(text) ||
+    // F. ALREADY BOUGHT / ALREADY HAVE
+    if (/\b(already bought|already purchased|already.*flat|already.*booked|bought.*already)\b/i.test(text)) {
+      this.currentStep = ScriptStep.COMPLETED;
+      return finalize({
+        handled: true,
+        intent: 'ALREADY_BOUGHT',
+        response: 'Congratulations! Which project did you go with? Thank you for your time, have a great day!',
+        step: ScriptStep.COMPLETED,
+        shouldClose: true,
+      });
+    }
+
+    // G. BROKER / AGENT
+    if (/\b(i am.*broker|i'm.*broker|im.*broker|i am.*agent|i'm.*agent|im.*agent|i am.*dealer|channel partner)\b/i.test(text)) {
+      this.currentStep = ScriptStep.COMPLETED;
+      return finalize({
+        handled: true,
+        intent: 'BROKER',
+        response: 'Great, are you looking for a client or for partnership? Our team will connect with you on channel partnerships.',
+        step: ScriptStep.COMPLETED,
+        shouldClose: true,
+      });
+    }
+
+    // J. Repeat request detection (never match bare "what" inside "what's the price?")
+    const isRepeat = /\b(repeat|say that again|say again|tell again|tell me again|speak again|what did you say|what did u say|what was that|what did you tell|what did you ask|pardon|pardon me|come again|didn't hear|didnt hear|did not hear|didn't catch|didnt catch|can't hear|cant hear|could you repeat|can you repeat|can u repeat|please repeat|repeat please|repeat that|repeat question|ask again|once more|(?:one|1) more time|excuse me|phir se bolo|dobara bolo|kya bola|dobara bataiye|phir se bataiye)\b/i.test(text) ||
                      /^(what|sorry|huh)\??$/i.test(text.trim());
     if (isRepeat) {
       return {
         handled: true,
+        intent: 'REPEAT',
         response: `Sure! ${this.getRepeatPromptForCurrentStep()}`,
         step: this.currentStep,
       };
+    }
+
+    // K. LANGUAGE SWITCH
+    const langMatch = text.match(/\b(hindi|kannada|tamil|telugu|malayalam)\b/i);
+    if (langMatch && /\b(speak|talk|bolo|only|in)\b/i.test(text)) {
+      const lang = langMatch[1].charAt(0).toUpperCase() + langMatch[1].slice(1).toLowerCase();
+      return {
+        handled: true,
+        intent: 'LANGUAGE_SWITCH',
+        language: lang,
+        response: `Sure, I can continue in ${lang}. ${this.getRepeatPromptForCurrentStep()}`,
+        step: this.currentStep,
+      };
+    }
+
+    // I. PRICE OBJECTION / TOO EXPENSIVE
+    if (/\b(too expensive|too high|too costly|out of budget|expensive|can't afford|cant afford)\b/i.test(text)) {
+      this.currentStep = ScriptStep.Q5_BUDGET;
+      return finalize({
+        handled: true,
+        intent: 'PRICE_OBJECTION',
+        response: 'I understand - what budget would work comfortably for you?',
+        step: ScriptStep.Q5_BUDGET,
+      });
+    }
+
+    // H. DONT_KNOW / UNSURE / VAGUE (do NOT force-fit into slot; clarify once, then mark Undecided)
+    const startsWithFillerVague = /^(honestly|basically|actually|well|so)\b/i.test(text) && /\b(don't know|dont know|not sure|no idea|see how|let me see|maybe|depends|confused)\b/i.test(text);
+    const isExplicitVague = /\b(don't know|dont know|not sure|no idea|haven't decided|havent decided|confused|maybe|depends|see how|let me see)\b/i.test(text);
+    const hasHardSlotValue = /\b(\d+|apartment|flat|villa|plot|self|invest|whitefield|hennur|bangalore|ready|under construction|month|week|immediate)\b/i.test(text);
+    if ((startsWithFillerVague || isExplicitVague) && !hasHardSlotValue && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.Q8_BOOKING_TIMELINE) {
+      this.vagueRetriesOnStep++;
+      if (this.vagueRetriesOnStep < 2) {
+        const clarifyMap: Partial<Record<ScriptStep, string>> = {
+          [ScriptStep.Q1_PROPERTY_TYPE]: 'No problem - are you leaning toward an apartment, or a plot or villa?',
+          [ScriptStep.Q2_BEDROOMS]: 'No problem - would a 2 BHK or 3 BHK suit you better?',
+          [ScriptStep.Q3_SIZE]: 'No problem - are you thinking a compact 1200 sq ft, or a larger 1600+ sq ft layout?',
+          [ScriptStep.Q4_PURPOSE]: 'No problem - is this mainly for your family to live in, or as an investment?',
+          [ScriptStep.Q5_BUDGET]: 'No problem - are you thinking around 1 Crore, or 1.5 to 2 Crore?',
+          [ScriptStep.Q6_LOCATION]: 'No problem - would North Bangalore like Hebbal or Yelahanka work, or East Bangalore like Whitefield?',
+          [ScriptStep.Q7_CONSTRUCTION_STATUS]: 'No problem - would you prefer ready to move in, or under construction?',
+          [ScriptStep.Q8_BOOKING_TIMELINE]: 'No problem - are you thinking in the next 3 months, or is it more 6 months plus?',
+        };
+        return {
+          handled: true,
+          intent: 'DONT_KNOW',
+          response: clarifyMap[this.currentStep] || `No problem - ${this.getRepeatPromptForCurrentStep()}`,
+          step: this.currentStep,
+        };
+      }
+      // Second vague response -> mark slot as Undecided and move on
+      this.vagueRetriesOnStep = 0;
+      if (this.currentStep === ScriptStep.Q1_PROPERTY_TYPE) this.data.propertyType = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q2_BEDROOMS) this.data.bedrooms = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q3_SIZE) this.data.sizeInMind = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q4_PURPOSE) this.data.purpose = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q5_BUDGET) this.data.budget = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q6_LOCATION) this.data.preferredLocation = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q7_CONSTRUCTION_STATUS) this.data.constructionStatus = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q8_BOOKING_TIMELINE) this.data.bookingTimeline = 'Undecided';
+      const nextStep = this.getNextUnansweredStep();
+      this.currentStep = nextStep;
+      return finalize({
+        handled: true,
+        intent: 'DONT_KNOW_MOVED_ON',
+        response: `No worries, we'll note that as undecided. ${this.getQuestionPrompt(nextStep)}`,
+        step: nextStep,
+      });
     }
 
     // 2.5 Reject isolated incomplete hesitation / filler fragments without advancing infinitely
@@ -885,17 +1033,20 @@ export class ScriptEngine {
 
       this.clarificationRetriesOnStep = 0;
       this.data.bedrooms = raw;
-      let ack = 'Understood!';
-      if (text.includes('3') || text.includes('three')) {
+      let ack = `${raw}, noted!`;
+      if (/\b(\d+)\s*bhk\b/i.test(raw)) {
+        const bhkNum = raw.match(/\b(\d+)\s*bhk\b/i)?.[1];
+        ack = `${bhkNum} BHK, noted!`;
+      } else if (text.includes('3') || text.includes('three')) {
         ack = '3 bedrooms, perfect!';
       } else if (text.includes('2') || text.includes('two')) {
-        ack = '2 bedrooms, got it!';
+        ack = '2 BHK, noted!';
       } else if (text.includes('4') || text.includes('four')) {
         ack = '4 bedrooms, spacious!';
       } else if (text.includes('1') || text.includes('one') || text.includes('studio')) {
-        ack = '1 bedroom, compact and convenient!';
+        ack = '1 BHK, noted!';
       } else if (/\b(any|flexible|anything)\b/i.test(text)) {
-        ack = 'Flexible on bedrooms, got it!';
+        ack = 'Flexible on bedrooms!';
       }
 
       this.currentStep = ScriptStep.Q3_SIZE;
@@ -1009,20 +1160,24 @@ export class ScriptEngine {
         this.currentStep = ScriptStep.Q6_LOCATION;
         return finalize({
           handled: true,
-          response: 'Got it, noted on the budget! Which location do you prefer?',
+          response: `Noted budget as ${this.data.budget}! Which location do you prefer?`,
           step: ScriptStep.Q6_LOCATION,
         });
       }
 
       this.clarificationRetriesOnStep = 0;
       this.data.budget = raw;
-      let ack = 'Got it, noted on the budget!';
+      let ack = `So around ${raw}, noted!`;
+      const numRangeMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)(?:\s*(crore|crores|cr|lakh|lakhs))?/i);
       if (/\b(flexible|depends|not decided|not fixed|haven't decided|havent decided|no limit|no budget|nothing|nothing in mind|no preference|open|not sure|dont know|don't know)\b/i.test(text)) {
-        ack = 'Flexible on the budget, understood!';
+        ack = 'Flexible on the budget!';
+      } else if (numRangeMatch) {
+        const unit = numRangeMatch[3] && /lakh/i.test(numRangeMatch[3]) ? 'Lakh' : 'Crore';
+        ack = `So around ${numRangeMatch[1]} to ${numRangeMatch[2]} ${unit}, is that right?`;
       } else if (/\b(cr|crore|crores)\b/i.test(text)) {
         const cleanBudget = raw.replace(/^(what i just said|i just said|i said|it is|its|it's|my budget is|anywhere between|anywhere|any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
         if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
-          ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
+          ack = `So around ${cleanBudget.replace(/\bcr\b/gi, 'Crore')}, noted!`;
         } else {
           ack = 'Noted on the budget in crores!';
         }
@@ -1031,7 +1186,7 @@ export class ScriptEngine {
         if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
           ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
         } else {
-          ack = 'Noted on the budget!';
+          ack = 'Noted on the budget in lakhs!';
         }
       }
 
@@ -1110,13 +1265,13 @@ export class ScriptEngine {
       }
 
       this.data.constructionStatus = raw;
-      let ack = 'Got it!';
-      if (/\b(any|either|both|no preference|flexible|not sure|dont know|don't know|dont mind|don't mind)\b/i.test(text)) {
-        ack = 'Open to either option, got it!';
+      let ack = `${raw}, noted!`;
+      if (/\b(any|either|both|no preference|flexible|dont mind|don't mind)\b/i.test(text)) {
+        ack = 'Flexible on ready or under construction!';
       } else if (text.includes('ready')) {
         ack = 'Ready to move in, excellent!';
       } else if (text.includes('under') || text.includes('construction') || text.includes('launch')) {
-        ack = 'Under construction, got it!';
+        ack = 'Under construction, noted!';
       }
 
       this.currentStep = ScriptStep.Q8_BOOKING_TIMELINE;
@@ -1140,7 +1295,7 @@ export class ScriptEngine {
       }
 
       this.data.bookingTimeline = raw;
-      let ack = 'Noted on the timeline!';
+      let ack = `${raw}, perfect!`;
       if (/\b(immediate|immediately|asap|now|this week)\b/i.test(text)) {
         ack = 'Immediate booking, wonderful!';
       } else if (/\b(month|this month|next month)\b/i.test(text)) {
@@ -1170,9 +1325,18 @@ export class ScriptEngine {
       this.data.bestTimeToReach = raw;
       this.currentStep = ScriptStep.COMPLETED;
       const perfectPrefix = this.isKnownName() ? `Perfect, ${this.data.clientName}!` : 'Perfect!';
+      const summaryParts = [
+        this.data.budget ? `budget ${this.data.budget}` : null,
+        this.data.preferredLocation ? this.data.preferredLocation : null,
+        this.data.bedrooms ? this.data.bedrooms : null,
+        this.data.bookingTimeline ? `looking ${this.data.bookingTimeline}` : null,
+      ].filter(Boolean);
+      const confirmSummary = summaryParts.length > 0
+        ? ` Just to confirm - ${summaryParts.join(', ')}.`
+        : '';
       return {
         handled: true,
-        response: `${perfectPrefix} We will reach out to you then. Thank you so much, and have a wonderful day! Goodbye.`,
+        response: `${perfectPrefix} We will reach out to you then.${confirmSummary} Thank you so much, and have a wonderful day! Goodbye.`,
         step: ScriptStep.COMPLETED,
         shouldClose: true,
       };
