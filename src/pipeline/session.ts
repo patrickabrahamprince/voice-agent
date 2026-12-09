@@ -2,8 +2,9 @@ import { WebSocket } from 'ws';
 import crypto from 'crypto';
 import { normalizeRealEstateText, isNaturalSentenceBoundary } from './normalizer.js';
 import { llmPipeline, ChatMessage, activeQualifiers } from './llm.js';
+import { QualificationEngine } from './qualifier.js';
 import { synthesizeNeuralSpeech, synthesizeTelephonyMulaw, mulawToWav, transcribeAudioTelephony } from './tts.js';
-import { createCall, updateCall, getCallerMemory, updateLeadRecording } from '../tools/db.js';
+import { createCall, updateCall, getCallerMemory, updateLeadRecording, markNumberDnd } from '../tools/db.js';
 import { sheetsService } from '../tools/sheets.js';
 import { callEventsBroadcaster } from './events.js';
 import { CallAudioRecorder } from './recorder.js';
@@ -66,6 +67,7 @@ export class VoiceSession {
   private agentName: string = 'Nisha Prasad';
   private agentVoice: string = 'ishita';
   private scriptEngine: ScriptEngine = new ScriptEngine('Eric Dsouza');
+  private qualifier: QualificationEngine | null = null;
   private recorder: CallAudioRecorder | null = null;
 
   private deepgramWs: WebSocket | null = null;
@@ -183,6 +185,14 @@ export class VoiceSession {
 
         // Register in local SQLite database
         this.callId = createCall(this.streamSid, this.callerNumber, this.callUuid);
+
+        // Initialize per-session isolated QualificationEngine (keyed by unique streamSid so concurrent calls never collide!)
+        const qualifierKey = this.streamSid || `${this.callId ?? 'sim'}:${this.callerNumber}`;
+        this.qualifier = new QualificationEngine(this.callId, this.callerNumber, 'nisha');
+        if (resolvedName) {
+          this.qualifier.setCallerName(resolvedName);
+        }
+        activeQualifiers.set(qualifierKey, this.qualifier);
 
         // Start full-duplex call audio recording
         this.recorder = new CallAudioRecorder(this.callId, this.startTime);
@@ -899,30 +909,30 @@ export class VoiceSession {
         return exitMsg;
       }
 
-      // 1. Caller rejection / Opt-out filter (active throughout entire call)
-      const isDncOrNotInterested = (
-        lower.includes("don't call") ||
-        lower.includes("dont call") ||
-        lower.includes("never call") ||
-        lower.includes("stop calling") ||
+      // 1. TRAI / DND & Caller rejection / Opt-out filter (active throughout entire call)
+      const isExplicitDnd = (
+        /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|remove my number|don't ever call|dont ever call|mat call karo|phone mat karo)\b/i.test(lower)
+      );
+      const isDncOrNotInterested = isExplicitDnd || (
         lower.includes("not interested") ||
         lower.includes("wrong number") ||
-        lower.includes("remove my number") ||
-        lower.includes("dont ever call") ||
-        lower.includes("don't ever call") ||
         lower.includes("no need") ||
         lower.includes("not looking") ||
         lower.includes("nahin chahiye") ||
         lower.includes("nahi chahiye") ||
-        lower.includes("nahi dekh") ||
-        lower.includes("mat call karo") ||
-        lower.includes("phone mat karo")
+        lower.includes("nahi dekh")
       );
 
       if (isDncOrNotInterested) {
         console.log(`[Session] Caller requested opt-out / DNC at ${callDuration}s: "${cleanedText}". Ending call politely.`);
+        if (isExplicitDnd) {
+          markNumberDnd(this.callerNumber, cleanedText);
+          this.qualifier?.markDnd();
+        }
         const clientName = this.scriptEngine.getClientName() || 'Eric';
-        const politeExit = `I completely understand. Thank you for your time ${clientName}, have a wonderful day ahead. Goodbye!`;
+        const politeExit = isExplicitDnd
+          ? `Sure, I won't call you again. Goodbye.`
+          : `I completely understand. Thank you for your time ${clientName}, have a wonderful day ahead. Goodbye!`;
         this.conversationHistory.push({ role: 'user', content: cleanedText });
         this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
         await this.speakText(politeExit);
@@ -930,7 +940,7 @@ export class VoiceSession {
         this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${politeExit}`);
         const waitMs = Math.max(1000, this.agentSpeakingUntil - Date.now() + 400);
         setTimeout(async () => {
-          await this.closeSession('Caller Opt-Out (Not Interested / DNC)', 'Caller', 'OPTOUT');
+          await this.closeSession(isExplicitDnd ? 'Caller Opt-Out (TRAI / DND Blocklist)' : 'Caller Opt-Out (Not Interested)', 'Caller', isExplicitDnd ? 'DND_OPTOUT' : 'OPTOUT');
         }, waitMs);
         return politeExit;
       }
@@ -969,36 +979,32 @@ export class VoiceSession {
         this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${response}`);
 
         // Broadcast lead updates & persist partial progress incrementally to SQLite
-        const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
-        const qualifier = activeQualifiers.get(qualifierKey);
-        if (qualifier) {
-          qualifier.extractEntities(cleanedText);
-          const engineData = this.scriptEngine.getData();
-          const engineName = engineData.clientName;
-          if (engineName && engineName !== 'Eric' && engineName !== 'Eric Dsouza' && engineName !== 'there') {
-            qualifier.setCallerName(engineName);
-          }
-          if (engineData.bestTimeToReach) {
-            qualifier.setFollowUpTime(engineData.bestTimeToReach);
-          }
-          const state = qualifier.getState();
-          callEventsBroadcaster.broadcast({
-            type: 'lead_update',
-            streamSid: this.streamSid,
-            callerNumber: this.callerNumber,
-            timestamp: new Date().toISOString(),
-            data: {
-              config: state.config,
-              budget: state.budget,
-              intent: state.intent,
-              location: state.preferredLocation,
-              callerName: state.callerName,
-              followUpTime: state.followUpTime,
-              isQualified: state.isQualified,
-              leadQuality: state.leadQuality,
-            },
-          });
-        }
+        const qualifierKey = this.streamSid || `${this.callId ?? 'sim'}:${this.callerNumber}`;
+        const qualifier = this.qualifier || activeQualifiers.get(qualifierKey) || new QualificationEngine(this.callId, this.callerNumber, 'nisha');
+        this.qualifier = qualifier;
+        activeQualifiers.set(qualifierKey, qualifier);
+
+        qualifier.extractEntities(cleanedText);
+        const engineData = this.scriptEngine.getData();
+        qualifier.applyScriptData(engineData);
+
+        const state = qualifier.getState();
+        callEventsBroadcaster.broadcast({
+          type: 'lead_update',
+          streamSid: this.streamSid,
+          callerNumber: this.callerNumber,
+          timestamp: new Date().toISOString(),
+          data: {
+            config: state.config,
+            budget: state.budget,
+            intent: state.intent,
+            location: state.preferredLocation,
+            callerName: state.callerName,
+            followUpTime: state.followUpTime,
+            isQualified: state.isQualified,
+            leadQuality: state.leadQuality,
+          },
+        });
 
         // Incremental SQLite persistence on every turn (protects against mid-call crashes)
         if (this.callId) {
@@ -1171,7 +1177,7 @@ export class VoiceSession {
 
     // Calculate when the agent will actually finish speaking on the PBX
     const timeUntilAgentDone = Math.max(0, this.agentSpeakingUntil - Date.now());
-    const silenceTimeoutMs = timeUntilAgentDone + 14000; // 14.0 seconds after agent finishes speaking
+    const silenceTimeoutMs = timeUntilAgentDone + 10000; // 10.0 seconds per dead-air check (20s max total carrier dead air)
 
     this.deadAirTimer = setTimeout(async () => {
       if (
@@ -1200,14 +1206,7 @@ export class VoiceSession {
         this.fullTranscriptLines.push(`${this.agentName}: ${prompt}`);
         await this.speakText(prompt);
         this.armDeadAirTimer();
-      } else if (this.deadAirPromptCount === 2) {
-        const prompt = `Just checking if you can hear me, ${clientName}?`;
-
-        this.conversationHistory.push({ role: 'assistant', content: prompt });
-        this.fullTranscriptLines.push(`${this.agentName}: ${prompt}`);
-        await this.speakText(prompt);
-        this.armDeadAirTimer();
-      } else if (this.deadAirPromptCount >= 3) {
+      } else if (this.deadAirPromptCount >= 2) {
         const farewell = `I seem to be having trouble hearing you. Thank you for your time, ${clientName}. Have a wonderful day ahead! Goodbye.`;
 
         this.conversationHistory.push({ role: 'assistant', content: farewell });
@@ -1220,7 +1219,7 @@ export class VoiceSession {
             console.log('[DeadAir Timer] Caller resumed speech before disconnect. Aborting termination.');
             return;
           }
-          await this.closeSession('Dead Air (Caller silent for >35s)', 'Timeout', 'TIMEOUT');
+          await this.closeSession('Dead Air (Caller silent for >20s)', 'Timeout', 'TIMEOUT');
         }, waitMs);
       }
     }, silenceTimeoutMs);
@@ -1274,7 +1273,7 @@ export class VoiceSession {
     }
     this.inboundMulawChunks = [];
 
-    const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
+    const qualifierKey = this.streamSid || `${this.callId ?? 'sim'}:${this.callerNumber}`;
     let recordingUrl = '';
     let finalSummary = 'Call ended.';
 
@@ -1319,12 +1318,13 @@ export class VoiceSession {
         }
       }
 
-      // Sync lead with recording and full turn-by-turn transcript to Google Sheets
-      const qualifier = activeQualifiers.get(qualifierKey);
+      // Sync lead with recording and full turn-by-turn transcript to Google Sheets / SQLite
+      const qualifier = this.qualifier || activeQualifiers.get(qualifierKey);
       if (qualifier) {
         try {
+          qualifier.applyScriptData(this.scriptEngine.getData());
           await qualifier.syncLeadRecord(recordingUrl, fullTranscript);
-          console.log(`[Session] Lead record synchronized with Google Sheets for ${this.callerNumber}`);
+          console.log(`[Session] Lead record synchronized with Google Sheets / DB for ${this.callerNumber}`);
         } catch (e: any) {
           console.warn('[Session] Post-call lead sync notice:', e.message);
         }

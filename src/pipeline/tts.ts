@@ -583,6 +583,11 @@ export const TOP_25_PHRASES = [
   "I seem to be having trouble hearing you. Thank you for your time, Eric. Have a wonderful day ahead! Goodbye.",
   "Oh, pardon me! May I know who I am speaking with?",
   "No problem! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?",
+  "Sure, I won't call you again. Goodbye.",
+  "1 Cr, noted! Which location do you prefer?",
+  "1.2 Cr, noted! Which location do you prefer?",
+  "Whitefield, got it! Are you looking for ready to move in or under construction?",
+  "Hennur Road, got it! Are you looking for ready to move in or under construction?",
   "Got it!",
   "Understood!",
   "Noted."

@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import fastifyFormbody from '@fastify/formbody';
 import { WebSocket } from 'ws';
 import { VoiceSession } from './pipeline/session.js';
-import { getCalls, getCallById, getLeads, getLeadStats, exportLeadsToCsv, getRecentLearnings, getCallerMemory, deleteAllCalls, deleteAllLeads, deleteAllData, updateCallHangup, updateCallRecordingByUuid, createCall, updateCall } from './tools/db.js';
+import { getCalls, getCallById, getLeads, getLeadStats, exportLeadsToCsv, getRecentLearnings, getCallerMemory, deleteAllCalls, deleteAllLeads, deleteAllData, updateCallHangup, updateCallRecordingByUuid, createCall, updateCall, isNumberDnd } from './tools/db.js';
 import { sheetsService } from './tools/sheets.js';
 import { AVAILABLE_FEMALE_VOICES, synthesizeNeuralSpeech, prewarmTtsCache } from './pipeline/tts.js';
 import { clearQualifier, llmPipeline } from './pipeline/llm.js';
@@ -539,6 +539,7 @@ app.all('/transfer-fallback', async (request: FastifyRequest, reply: FastifyRepl
     return reply.code(200).send(xml);
   }
 
+  reply.header('Content-Type', 'text/xml');
   return reply.code(200).send('<Response/>');
 });
 
@@ -1069,9 +1070,6 @@ app.post('/api/simulator/call', async (request: FastifyRequest<{ Body: { callerN
   session.setAgentName(agentName);
   session.setAgentVoice(voice);
 
-  // Reset any cached qualifier so each simulated call starts completely clean
-  clearQualifier();
-
   const greetingText = session.getInitialGreeting();
 
   let greetingAudioBase64: string | undefined;
@@ -1098,6 +1096,7 @@ app.post('/api/simulator/call', async (request: FastifyRequest<{ Body: { callerN
     audioContentType,
     agentName,
     voice,
+    dndRegistered: isNumberDnd(callerNumber),
     callerMemory: memory,
     message: memory.isReturningCaller
       ? `Simulated call started. Recognized returning caller (${memory.totalPreviousCalls} prior calls).`

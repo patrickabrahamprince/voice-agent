@@ -305,8 +305,19 @@ export class ScriptEngine {
     const raw = (userText || '').trim();
     const text = raw.toLowerCase();
 
-    // 1. Opt-out detection
-    const isOptOut = /\b(not interested|don't call|dont call|never call|stop calling|wrong number|remove my number|no need|not looking|nahi chahiye|nahin chahiye)\b/i.test(text);
+    // 1. TRAI / DND & Opt-out detection
+    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|remove my number|don't ever call|dont ever call|mat call karo|phone mat karo)\b/i.test(text);
+    if (isExplicitDnd) {
+      this.currentStep = ScriptStep.COMPLETED;
+      return {
+        handled: true,
+        response: `Sure, I won't call you again. Goodbye.`,
+        step: ScriptStep.COMPLETED,
+        shouldClose: true,
+      };
+    }
+
+    const isOptOut = /\b(not interested|wrong number|no need|not looking|nahi chahiye|nahin chahiye)\b/i.test(text);
     if (isOptOut) {
       this.currentStep = ScriptStep.COMPLETED;
       const namePart = this.isKnownName() ? ` ${this.data.clientName}` : '';

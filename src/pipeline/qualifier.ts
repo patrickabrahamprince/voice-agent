@@ -5,12 +5,16 @@ export interface LeadQualificationState {
   callId: number | null;
   callerPhone: string;
   callerName: string;
-  config: '2 BHK' | '3 BHK' | null;
+  config: string | null;
+  propertyType: string | null;
   sizeInMind: string | null;
   preferredLocation: string | null;
   intent: 'Self-use' | 'Investment' | null;
   budget: string | null;
+  constructionStatus: string | null;
+  bookingTimeline: string | null;
   followUpTime: string | null;
+  isDnd: boolean;
   isQualified: boolean;
   leadQuality: 'Good Lead' | 'Bad Lead' | null;
   qualificationReason: string | null;
@@ -35,11 +39,15 @@ export class QualificationEngine {
       callerPhone,
       callerName: existingName,
       config: null,
+      propertyType: null,
       sizeInMind: null,
       preferredLocation: null,
       intent: null,
       budget: null,
+      constructionStatus: null,
+      bookingTimeline: null,
       followUpTime: null,
+      isDnd: false,
       isQualified: false,
       leadQuality: null,
       qualificationReason: null,
@@ -62,6 +70,55 @@ export class QualificationEngine {
       this.state.followUpTime = /ist/i.test(cleaned) ? cleaned : `${cleaned} (IST)`;
       this.state.isQualified = true;
       this.state.leadQuality = this.state.leadQuality || 'Good Lead';
+    }
+  }
+
+  public markDnd(): void {
+    this.state.isDnd = true;
+    this.state.isQualified = false;
+    this.state.leadQuality = 'Bad Lead';
+    this.state.qualificationReason = 'Caller requested DND / Opt-Out (TRAI Compliance)';
+  }
+
+  public applyScriptData(data: {
+    clientName?: string;
+    propertyType?: string | null;
+    bedrooms?: string | null;
+    sizeInMind?: string | null;
+    purpose?: string | null;
+    budget?: string | null;
+    preferredLocation?: string | null;
+    constructionStatus?: string | null;
+    bookingTimeline?: string | null;
+    bestTimeToReach?: string | null;
+  }): void {
+    if (data.clientName && !['Eric', 'Eric Dsouza', 'there', 'Valued Buyer'].includes(data.clientName)) {
+      this.state.callerName = data.clientName;
+    }
+    if (data.propertyType) this.state.propertyType = data.propertyType;
+    if (data.bedrooms) {
+      this.state.config = data.bedrooms;
+      this.state.isQualified = true;
+    } else if (data.propertyType && !this.state.config) {
+      this.state.config = data.propertyType;
+    }
+    if (data.sizeInMind) this.state.sizeInMind = data.sizeInMind;
+    if (data.purpose) {
+      if (/self|live/i.test(data.purpose)) this.state.intent = 'Self-use';
+      else if (/invest|rent/i.test(data.purpose)) this.state.intent = 'Investment';
+    }
+    if (data.budget) {
+      this.state.budget = data.budget;
+      this.state.isQualified = true;
+    }
+    if (data.preferredLocation) this.state.preferredLocation = data.preferredLocation;
+    if (data.constructionStatus) this.state.constructionStatus = data.constructionStatus;
+    if (data.bookingTimeline) this.state.bookingTimeline = data.bookingTimeline;
+    if (data.bestTimeToReach) this.setFollowUpTime(data.bestTimeToReach);
+
+    if (this.state.config || this.state.budget || this.state.followUpTime) {
+      this.state.leadQuality = this.state.isDnd ? 'Bad Lead' : 'Good Lead';
+      this.state.qualificationReason = `Real estate inquiry (${this.state.config || this.state.propertyType || 'Property'}, Budget: ${this.state.budget || 'Flexible'})`;
     }
   }
 
@@ -158,14 +215,16 @@ export class QualificationEngine {
         call_id: this.state.callId,
         caller_name: this.state.callerName,
         phone_number: this.state.callerPhone,
-        configuration: this.state.config || 'Apartment/Villa/Plot',
+        configuration: this.state.config || this.state.propertyType || 'Apartment/Villa/Plot',
         location_preference: this.state.preferredLocation || 'Open',
         budget_bracket: this.state.budget || 'Flexible',
         intent: this.state.intent || 'Investment',
-        possession_timeline: 'Open',
+        possession_timeline: this.state.bookingTimeline || this.state.constructionStatus || 'Open',
         site_visit_day: this.state.followUpTime || 'Follow-up',
-        lead_quality: this.state.leadQuality || 'Good Lead',
-        lead_status: this.state.followUpTime ? 'Qualified Lead - Callback Scheduled' : 'In Discussion',
+        lead_quality: this.state.isDnd ? 'Bad Lead' : (this.state.leadQuality || 'Good Lead'),
+        lead_status: this.state.isDnd
+          ? 'DND / Opt-Out'
+          : (this.state.followUpTime ? 'Qualified Lead - Callback Scheduled' : 'In Discussion'),
         qualification_reason: this.state.qualificationReason || 'Real estate inquiry with Nisha Prasad',
         recording_url: recordingUrl,
         transcript: transcript,

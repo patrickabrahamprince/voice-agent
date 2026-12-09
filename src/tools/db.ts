@@ -141,9 +141,17 @@ export function initDatabase(): void {
       FOREIGN KEY (call_id) REFERENCES calls(id) ON DELETE SET NULL
     );
 
+    CREATE TABLE IF NOT EXISTS dnd_blocklist (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      phone_number TEXT NOT NULL UNIQUE,
+      reason TEXT DEFAULT 'Caller requested DND / Opt-Out',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE INDEX IF NOT EXISTS idx_calls_stream_sid ON calls(stream_sid);
     CREATE INDEX IF NOT EXISTS idx_leads_caller_phone ON leads(caller_phone);
     CREATE INDEX IF NOT EXISTS idx_learnings_call_id ON agent_learnings(call_id);
+    CREATE INDEX IF NOT EXISTS idx_dnd_phone ON dnd_blocklist(phone_number);
   `);
 
     // Additive migrations (idempotent — errors are expected on re-run and silently skipped)
@@ -592,4 +600,42 @@ export function getCallerMemory(phoneNumber: string): CallerMemoryContext {
         }
       : undefined,
   };
+}
+
+// Persistent DND / TRAI Opt-out Blocklist
+const memDndSet = new Set<string>();
+
+export function markNumberDnd(phoneNumber: string, reason: string = 'Caller requested DND / Opt-Out'): void {
+  const digits = (phoneNumber || '').replace(/\D/g, '');
+  const suffix = digits.length >= 10 ? digits.slice(-10) : digits;
+  if (!suffix) return;
+  memDndSet.add(suffix);
+  if (sqliteDb) {
+    try {
+      sqliteDb.prepare(`
+        INSERT INTO dnd_blocklist (phone_number, reason)
+        VALUES (?, ?)
+        ON CONFLICT(phone_number) DO UPDATE SET reason = excluded.reason
+      `).run(suffix, reason);
+    } catch (err: any) {
+      console.warn('[DB] markNumberDnd warning:', err.message);
+    }
+  }
+}
+
+export function isNumberDnd(phoneNumber: string): boolean {
+  const digits = (phoneNumber || '').replace(/\D/g, '');
+  const suffix = digits.length >= 10 ? digits.slice(-10) : digits;
+  if (!suffix) return false;
+  if (memDndSet.has(suffix)) return true;
+  if (sqliteDb) {
+    try {
+      const row = sqliteDb.prepare(`SELECT 1 FROM dnd_blocklist WHERE phone_number = ? LIMIT 1`).get(suffix);
+      if (row) {
+        memDndSet.add(suffix);
+        return true;
+      }
+    } catch {}
+  }
+  return false;
 }
