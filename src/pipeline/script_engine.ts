@@ -7,6 +7,172 @@
  * - Enforces strict conversational brevity (under 18 words per turn).
  */
 
+export interface LocationEntry {
+  canonical: string;
+  zone: string;
+  variants: string[];
+}
+
+export const LOCATION_MAP: LocationEntry[] = [
+  // NORTH
+  { canonical: 'Hebbal', zone: 'North Bangalore', variants: ['hebbal', 'hebal', 'hebbala'] },
+  { canonical: 'Yelahanka', zone: 'North Bangalore', variants: ['yelahanka', 'yelahaka', 'yelanka', 'yalahanka'] },
+  { canonical: 'Devanahalli', zone: 'North Bangalore', variants: ['devanahalli', 'devanahali', 'devanhalli', 'airport road'] },
+  { canonical: 'Thanisandra', zone: 'North Bangalore', variants: ['thanisandra', 'tanisandra'] },
+  { canonical: 'Jakkur', zone: 'North Bangalore', variants: ['jakkur'] },
+  { canonical: 'Hennur', zone: 'North Bangalore', variants: ['hennur road', 'hennur bande', 'hennur', 'henur'] },
+  { canonical: 'Kothanur', zone: 'North Bangalore', variants: ['kothanur'] },
+  { canonical: 'Horamavu', zone: 'North Bangalore', variants: ['horamavu'] },
+  { canonical: 'Manyata Tech Park', zone: 'North Bangalore', variants: ['manyata tech park', 'manyata', 'manyatha'] },
+  { canonical: 'Bagalur', zone: 'North Bangalore', variants: ['bagalur'] },
+  { canonical: 'Bellary Road', zone: 'North Bangalore', variants: ['bellary road'] },
+
+  // EAST
+  { canonical: 'Whitefield', zone: 'East Bangalore', variants: ['whitefield', 'white field', 'whitefiled'] },
+  { canonical: 'Marathahalli', zone: 'East Bangalore', variants: ['marathahalli', 'marathalli', 'marathahali', 'marthahalli'] },
+  { canonical: 'Bellandur', zone: 'East Bangalore', variants: ['bellandur', 'belandur'] },
+  { canonical: 'Kadugodi', zone: 'East Bangalore', variants: ['kadugodi'] },
+  { canonical: 'Hope Farm', zone: 'East Bangalore', variants: ['hope farm', 'hopefarm'] },
+  { canonical: 'Varthur', zone: 'East Bangalore', variants: ['varthur'] },
+  { canonical: 'K R Puram', zone: 'East Bangalore', variants: ['k r puram', 'kr puram', 'k r pura', 'kr pura'] },
+  { canonical: 'Ramamurthy Nagar', zone: 'East Bangalore', variants: ['ramamurthy nagar', 'r m nagar'] },
+  { canonical: 'Banaswadi', zone: 'East Bangalore', variants: ['banaswadi', 'banswadi'] },
+  { canonical: 'Kalyan Nagar', zone: 'East Bangalore', variants: ['kalyan nagar'] },
+  { canonical: 'HBR Layout', zone: 'East Bangalore', variants: ['hbr layout', 'h b r layout'] },
+  { canonical: 'Kammanahalli', zone: 'East Bangalore', variants: ['kammanahalli', 'kammanahali'] },
+  { canonical: 'Indiranagar', zone: 'Central Bangalore', variants: ['indiranagar', 'indira nagar'] },
+  { canonical: 'CV Raman Nagar', zone: 'East Bangalore', variants: ['cv raman nagar'] },
+  { canonical: 'Old Madras Road', zone: 'East Bangalore', variants: ['old madras road', 'omr'] },
+
+  // SOUTH
+  { canonical: 'HSR Layout', zone: 'South Bangalore', variants: ['hsr layout', 'h s r layout', 'hsr'] },
+  { canonical: 'Koramangala', zone: 'South Bangalore', variants: ['koramangala', 'koramangla', 'kormangala'] },
+  { canonical: 'Jayanagar', zone: 'South Bangalore', variants: ['jayanagar', 'jaynagar'] },
+  { canonical: 'JP Nagar', zone: 'South Bangalore', variants: ['jp nagar', 'j p nagar'] },
+  { canonical: 'Bannerghatta Road', zone: 'South Bangalore', variants: ['bannerghatta road', 'bannerghatta', 'bg road'] },
+  { canonical: 'Electronic City', zone: 'South Bangalore', variants: ['electronic city phase 1', 'electronic city phase 2', 'electronic city', 'e city'] },
+  { canonical: 'Hosur Road', zone: 'South Bangalore', variants: ['hosur road'] },
+  { canonical: 'Bommanahalli', zone: 'South Bangalore', variants: ['bommanahalli'] },
+  { canonical: 'Begur', zone: 'South Bangalore', variants: ['begur'] },
+  { canonical: 'Hulimavu', zone: 'South Bangalore', variants: ['hulimavu'] },
+  { canonical: 'Gottigere', zone: 'South Bangalore', variants: ['gottigere'] },
+  { canonical: 'Kanakapura Road', zone: 'South Bangalore', variants: ['kanakapura road', 'kanakapura'] },
+  { canonical: 'Banashankari', zone: 'South Bangalore', variants: ['banashankari', 'banshankari'] },
+  { canonical: 'Basavanagudi', zone: 'South Bangalore', variants: ['basavanagudi'] },
+  { canonical: 'Uttarahalli', zone: 'South Bangalore', variants: ['uttarahalli'] },
+  { canonical: 'Kengeri Satellite Town', zone: 'West Bangalore', variants: ['kengeri satellite town'] },
+  { canonical: 'Kengeri', zone: 'South Bangalore', variants: ['kengeri'] },
+  { canonical: 'Rajarajeshwari Nagar', zone: 'South Bangalore', variants: ['rajarajeshwari nagar', 'rr nagar', 'r r nagar'] },
+  { canonical: 'Mysore Road', zone: 'South Bangalore', variants: ['mysore road'] },
+
+  // WEST
+  { canonical: 'Rajajinagar', zone: 'West Bangalore', variants: ['rajajinagar', 'rajaji nagar'] },
+  { canonical: 'Malleshwaram', zone: 'West Bangalore', variants: ['malleshwaram', 'malleswaram'] },
+  { canonical: 'Yeshwanthpur', zone: 'West Bangalore', variants: ['yeshwanthpur', 'yeshwantpur'] },
+  { canonical: 'Peenya', zone: 'West Bangalore', variants: ['peenya'] },
+  { canonical: 'Nagasandra', zone: 'West Bangalore', variants: ['nagasandra'] },
+  { canonical: 'Jalahalli', zone: 'West Bangalore', variants: ['jalahalli'] },
+  { canonical: 'Tumkur Road', zone: 'West Bangalore', variants: ['tumkur road'] },
+  { canonical: 'Vijayanagar', zone: 'West Bangalore', variants: ['vijayanagar'] },
+  { canonical: 'Chandra Layout', zone: 'West Bangalore', variants: ['chandra layout'] },
+  { canonical: 'Nagarabhavi', zone: 'West Bangalore', variants: ['nagarabhavi'] },
+
+  // CENTRAL
+  { canonical: 'MG Road', zone: 'Central Bangalore', variants: ['mg road', 'm g road'] },
+  { canonical: 'Brigade Road', zone: 'Central Bangalore', variants: ['brigade road'] },
+  { canonical: 'Cubbon Park', zone: 'Central Bangalore', variants: ['cubbon park'] },
+  { canonical: 'Ulsoor', zone: 'Central Bangalore', variants: ['ulsoor'] },
+  { canonical: 'Shivajinagar', zone: 'Central Bangalore', variants: ['shivajinagar'] },
+  { canonical: 'Richmond Town', zone: 'Central Bangalore', variants: ['richmond town', 'richmond'] },
+  { canonical: 'Frazer Town', zone: 'Central Bangalore', variants: ['frazer town'] },
+  { canonical: 'Cox Town', zone: 'Central Bangalore', variants: ['cox town'] },
+  { canonical: 'Cunningham Road', zone: 'Central Bangalore', variants: ['cunningham road'] },
+  { canonical: 'Vasanth Nagar', zone: 'Central Bangalore', variants: ['vasanth nagar'] },
+  { canonical: 'Seshadripuram', zone: 'Central Bangalore', variants: ['seshadripuram'] },
+  { canonical: 'Gandhinagar', zone: 'Central Bangalore', variants: ['gandhinagar'] },
+  { canonical: 'Majestic', zone: 'Central Bangalore', variants: ['majestic'] },
+
+  // SARJAPUR / ORR
+  { canonical: 'Sarjapur Road', zone: 'East Bangalore', variants: ['sarjapur road', 'sarjapura road', 'sarjapur'] },
+  { canonical: 'Harlur Road', zone: 'East Bangalore', variants: ['harlur road'] },
+  { canonical: 'Kasavanahalli', zone: 'East Bangalore', variants: ['kasavanahalli'] },
+  { canonical: 'Hadosiddapura', zone: 'East Bangalore', variants: ['hadosiddapura'] },
+  { canonical: 'Carmelaram', zone: 'East Bangalore', variants: ['carmelaram'] },
+  { canonical: 'Kodathi', zone: 'East Bangalore', variants: ['kodathi'] },
+  { canonical: 'Dommasandra', zone: 'East Bangalore', variants: ['dommasandra'] },
+  { canonical: 'Chandapura', zone: 'South Bangalore', variants: ['chandapura'] },
+  { canonical: 'Attibele', zone: 'South Bangalore', variants: ['attibele'] },
+  { canonical: 'Anekal', zone: 'South Bangalore', variants: ['anekal'] },
+
+  // GENERIC / ZONES
+  { canonical: 'Near Airport', zone: 'North Bangalore', variants: ['near airport', 'airport side', 'near kempegowda airport'] },
+  { canonical: 'Near Metro', zone: 'Bangalore', variants: ['near metro', 'metro side', 'near metro station'] },
+  { canonical: 'North Bangalore', zone: 'North Bangalore', variants: ['north bangalore', 'north banglore', 'north bengaluru', 'north side', 'north'] },
+  { canonical: 'South Bangalore', zone: 'South Bangalore', variants: ['south bangalore', 'south banglore'] },
+  { canonical: 'East Bangalore', zone: 'East Bangalore', variants: ['east bangalore', 'east banglore'] },
+  { canonical: 'West Bangalore', zone: 'West Bangalore', variants: ['west bangalore', 'west banglore'] },
+  { canonical: 'Central Bangalore', zone: 'Central Bangalore', variants: ['central bangalore', 'cbd'] },
+  { canonical: 'Anywhere in Bangalore', zone: 'Open to locations', variants: ['anywhere in bangalore', 'anywhere around bangalore', 'any location', 'any area', 'anywhere'] },
+];
+
+export function normalizeLocation(raw: string): { canonical: string; zone: string; matches: string[]; flexible: boolean } {
+  const cleaned = (raw || '')
+    .toLowerCase()
+    .replace(/\b(ya|yaar|side|area|road side)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const rawLower = (raw || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const flexible = /\b(anywhere|any location|any area|flexible|open|no preference|wherever)\b/i.test(rawLower);
+
+  const matched: Array<{ canonical: string; zone: string; index: number }> = [];
+  const usedRanges: Array<[number, number]> = [];
+
+  // Sort all (entry, variant) pairs by variant length descending for longest-match-first
+  const pairs: Array<{ entry: LocationEntry; variant: string }> = [];
+  for (const entry of LOCATION_MAP) {
+    for (const v of entry.variants) {
+      pairs.push({ entry, variant: v });
+    }
+  }
+  pairs.sort((a, b) => b.variant.length - a.variant.length);
+
+  const searchIn = [rawLower, cleaned];
+  for (const hay of searchIn) {
+    for (const { entry, variant } of pairs) {
+      if (entry.canonical === 'Anywhere in Bangalore' && matched.length > 0) continue;
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`\\b${escaped}\\b`, 'i');
+      const m = re.exec(hay);
+      if (m && m.index !== undefined) {
+        const start = m.index;
+        const end = start + m[0].length;
+        const overlaps = hay === rawLower && usedRanges.some(([s, e]) => !(end <= s || start >= e));
+        if (!overlaps && !matched.some(x => x.canonical === entry.canonical)) {
+          matched.push({ canonical: entry.canonical, zone: entry.zone, index: start });
+          if (hay === rawLower) usedRanges.push([start, end]);
+        }
+      }
+    }
+    if (matched.length > 0) break;
+  }
+
+  // Filter out generic "Anywhere in Bangalore" if a specific zone/locality was matched (e.g. "anywhere around North Bangalore")
+  const specific = matched.filter(m => m.canonical !== 'Anywhere in Bangalore');
+  const finalMatches = specific.length > 0 ? specific : matched;
+  finalMatches.sort((a, b) => a.index - b.index);
+
+  if (finalMatches.length > 0) {
+    return {
+      canonical: finalMatches.map(m => m.canonical).join(', '),
+      zone: finalMatches[0].zone,
+      matches: finalMatches.map(m => m.canonical),
+      flexible,
+    };
+  }
+
+  return { canonical: '', zone: '', matches: [], flexible };
+}
+
 export enum ScriptStep {
   GREETING = 0,
   CONFIRM_INTEREST = 1,
@@ -167,9 +333,9 @@ export function repairRealEstateStt(rawText: string): string {
     (_m, numRaw: string, unit: string) => `${WORD_TO_DIGIT[numRaw.toLowerCase()] || numRaw} ${unit}`
   );
 
-  // 4. Lakh phonetic mishearings ("70 lacks", "fifty lucks", "80 locks", "60 lax")
+  // 4. Lakh phonetic mishearings ("70 lacks", "fifty lucks", "80 locks", "60 lax", "eighty lakh")
   text = text.replace(
-    /\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d+(?:\.\d+)?)\s*(lacks|lack|lucks|luck|locks|lock|lax|legs|laps)\b/gi,
+    /\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d+(?:\.\d+)?)\s*(lakh|lakhs|lacks|lack|lucks|luck|locks|lock|lax|legs|laps)\b/gi,
     (_m, numRaw: string) => {
       const key = numRaw.toLowerCase();
       const num = WORD_TO_DIGIT[key] || numRaw;
@@ -177,9 +343,11 @@ export function repairRealEstateStt(rawText: string): string {
     }
   );
 
-  // 4.5 Phonetic mishearings for property type & BHK ("a part meant" -> "apartment", "to be ache" -> "2 BHK")
+  // 4.5 Phonetic mishearings for property type, BHK & city ("a part meant" -> "apartment", "to be ache" -> "2 BHK", "banglore" -> "Bangalore")
   text = text.replace(/\ba\s+part\s+meant\b/gi, 'apartment');
   text = text.replace(/\bto\s+be\s+ache\b/gi, '2 BHK');
+  text = text.replace(/\bwhite\s+field\b/gi, 'Whitefield');
+  text = text.replace(/\bbanglore\b/gi, 'Bangalore');
 
   return text;
 }
@@ -287,14 +455,14 @@ export class ScriptEngine {
    * Extracts multi-slot entities when caller provides several details in one sentence
    * (e.g. "I want a 2BHK in Whitefield under 1Cr").
    */
-  private extractInlineEntities(raw: string): number {
+  private extractInlineEntities(raw: string, allowOverwrite: boolean = false): number {
     // Normalize spaced STT transcriptions like "2 B H K" -> "2 BHK" and budget speech before extraction
     const normalized = normalizeBudgetSpeech(raw)
       .replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
     const lower = normalized.toLowerCase();
     let count = 0;
 
-    if (!this.data.propertyType) {
+    if (!this.data.propertyType || allowOverwrite) {
       if (/\b(plot|plots|plotting|land)\b/i.test(lower)) {
         this.data.propertyType = 'Plot';
         count++;
@@ -307,7 +475,7 @@ export class ScriptEngine {
       }
     }
 
-    if (!this.data.bedrooms) {
+    if (!this.data.bedrooms || allowOverwrite) {
       const bhkMatch = normalized.match(/\b(\d+\s*bhk|\d+\s*bed(?:room)?s?|studio)\b/i);
       if (bhkMatch && bhkMatch[1]) {
         this.data.bedrooms = bhkMatch[1].trim();
@@ -354,11 +522,11 @@ export class ScriptEngine {
       }
     }
 
-    if (!this.data.preferredLocation) {
-      const knownLocs = lower.match(/\b(hennur road|hennur|thanisandra|manyata|whitefield|hebbal|jakkur|yelahanka|devanahalli|sarjapur road|sarjapur|marathahalli|bellandur|koramangala|hsr layout|hsr|indiranagar|electronic city|jp nagar|jayanagar|rajajinagar|malleshwaram|banashankari|btm layout|btm|varthur|kanakapura road|kanakapura|bannerghatta road|bannerghatta|kengeri|north bangalore|east bangalore|south bangalore|west bangalore|central bangalore|bangalore)\b/i);
+    if (!this.data.preferredLocation || allowOverwrite) {
+      const locInfo = normalizeLocation(normalized);
       const locMatch = normalized.match(/\b(?:in|at|around|near)\s+([a-zA-Z]+(?:\s+[a-zA-Z]+)?)(?=\s+(?:under|below|around|upto|up to|for|with|budget|ready|\d)|$)/i);
-      if (knownLocs && knownLocs[1]) {
-        this.data.preferredLocation = knownLocs[1].trim();
+      if (locInfo.canonical) {
+        this.data.preferredLocation = locInfo.canonical;
         count++;
       } else if (locMatch && locMatch[1] && !/^(apartment|flat|villa|plot|real estate|mind|size|investment)$/i.test(locMatch[1].trim())) {
         this.data.preferredLocation = locMatch[1].trim();
@@ -476,17 +644,30 @@ export class ScriptEngine {
     };
 
     // Pre-extract any inline entities ONLY when an interruptive intent (callback/busy/transfer) is about to short-circuit
-    const hasCallbackPhrase = /\b(call me|call back|callback|call later|call tomorrow|call.*evening|call.*morning|your agent.*call|agent.*call me|have.*call me|give me a call)\b/i.test(text);
-    const hasTransferPhrase = /\b(talk to.*human|real person|connect me|transfer|human agent|manager|senior|someone senior|let me talk)\b/i.test(text);
+    const hasCallbackPhrase = /\b(call me (?:back|later|tomorrow|today|after|in|at|around|evening|morning|afternoon|\d)|call me\b(?!\s+[a-z]{2,10}$)|call back|callback|call later|call tomorrow|call.*evening|call.*morning|your agent.*call|agent.*call me|have.*call me|give me a call|have someone call)\b/i.test(text);
+    const hasTransferPhrase = /\b(talk to.*human|real person|connect\s+(?:me\s+)?to|transfer|human agent|manager|senior|someone senior|let me talk)\b/i.test(text);
     const isBusy = /\b(i am busy|i'm busy|im busy|busy|driving|in a meeting|in meeting|can't talk|cant talk|talk later|not a good time|not.*good time|in office|some other time|baad mein)\b/i.test(text);
     if ((hasCallbackPhrase || isBusy || (hasTransferPhrase && !hasCallbackPhrase)) && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
       this.extractInlineEntities(raw);
     }
 
+    // Slot correction handler ("No, I meant 3 BHK not 2 BHK")
+    if (/\b(no,?\s*i\s*meant|i\s*meant|actually,?\s*make\s*it|change\s+to)\b/i.test(text) && this.currentStep >= ScriptStep.Q2_BEDROOMS && this.currentStep <= ScriptStep.BEST_TIME_TO_REACH) {
+      const updated = this.extractInlineEntities(raw, true);
+      if (updated > 0) {
+        return {
+          handled: true,
+          intent: 'CORRECTION',
+          response: `Updated! ${this.getRepeatPromptForCurrentStep()}`,
+          step: this.currentStep,
+        };
+      }
+    }
+
     // === FULL INTENT LAYER (runs BEFORE slot-filling on EVERY turn; Intent always wins) ===
 
     // A. STOP / DND - Highest priority
-    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|stop|remove me|remove my number|delete my number|delete.*number|not interested|no need|don't want|dont want|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo|nahi chahiye|nahin chahiye)\b/i.test(text);
+    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|stop wasting|shut up|stop|remove me|remove my number|delete my number|delete.*number|not interested|no need|don't want|dont want|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo|nahi chahiye|nahin chahiye)\b/i.test(text);
     if (isExplicitDnd) {
       this.currentStep = ScriptStep.COMPLETED;
       const isPoliteOptOut = /\b(not interested|no need)\b/i.test(text);
@@ -501,8 +682,9 @@ export class ScriptEngine {
       });
     }
 
-    // B. WRONG NUMBER / NOT THE PERSON (outside GREETING or explicit "wrong number")
-    if (/\b(wrong number|you.*wrong)\b/i.test(text) || (this.currentStep > ScriptStep.GREETING && /\b(not eric|who is this|who are you)\b/i.test(text))) {
+    // B. WRONG NUMBER / NOT THE PERSON (outside GREETING or explicit "wrong number" without an introduced name)
+    const hasIntroducedNameAtGreeting = this.currentStep === ScriptStep.GREETING && /\b(?:this is|i am|im|i'm|my name is)\s+([a-zA-Z]+)\b/i.test(raw);
+    if (!hasIntroducedNameAtGreeting && (/\b(wrong number|you.*wrong)\b/i.test(text) || (this.currentStep > ScriptStep.GREETING && /\b(not eric|who is this|who are you)\b/i.test(text)))) {
       const targetName = this.isKnownName() ? this.data.clientName : 'Eric';
       if (this.awaitingNameAfterNo) {
         this.currentStep = ScriptStep.COMPLETED;
@@ -605,7 +787,7 @@ export class ScriptEngine {
 
     // K. LANGUAGE SWITCH
     const langMatch = text.match(/\b(hindi|kannada|tamil|telugu|malayalam)\b/i);
-    if (langMatch && /\b(speak|talk|bolo|only|in)\b/i.test(text)) {
+    if (langMatch && /\b(speak|talk|bolo|know|only|in)\b/i.test(text)) {
       const lang = langMatch[1].charAt(0).toUpperCase() + langMatch[1].slice(1).toLowerCase();
       return {
         handled: true,
@@ -627,9 +809,29 @@ export class ScriptEngine {
       });
     }
 
+    // Frustration / repetition complaint ("I already told you", "don't keep asking same thing", "you're repeating", "Why you asking same thing again?", "I told you na, not sure")
+    if (/\b(already told|keep asking|repeating|same thing|asking same|why you asking|told you na|i told you)\b/i.test(text) && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.Q8_BOOKING_TIMELINE) {
+      if (this.currentStep === ScriptStep.Q1_PROPERTY_TYPE && !this.data.propertyType) this.data.propertyType = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q2_BEDROOMS && !this.data.bedrooms) this.data.bedrooms = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind) this.data.sizeInMind = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q4_PURPOSE && !this.data.purpose) this.data.purpose = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q5_BUDGET && !this.data.budget) this.data.budget = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q6_LOCATION && !this.data.preferredLocation) this.data.preferredLocation = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q7_CONSTRUCTION_STATUS && !this.data.constructionStatus) this.data.constructionStatus = 'Undecided';
+      else if (this.currentStep === ScriptStep.Q8_BOOKING_TIMELINE && !this.data.bookingTimeline) this.data.bookingTimeline = 'Undecided';
+      const nextStep = this.getNextUnansweredStep();
+      this.currentStep = nextStep;
+      return finalize({
+        handled: true,
+        intent: 'DONT_KNOW_MOVED_ON',
+        response: `I apologize for repeating myself! ${this.getQuestionPrompt(nextStep)}`,
+        step: nextStep,
+      });
+    }
+
     // H. DONT_KNOW / UNSURE / VAGUE (do NOT force-fit into slot; clarify once, then mark Undecided)
-    const startsWithFillerVague = /^(honestly|basically|actually|well|so)\b/i.test(text) && /\b(don't know|dont know|not sure|no idea|see how|let me see|maybe|depends|confused)\b/i.test(text);
-    const isExplicitVague = /\b(don't know|dont know|not sure|no idea|haven't decided|havent decided|confused|maybe|depends|see how|let me see)\b/i.test(text);
+    const startsWithFillerVague = /^(honestly|basically|actually|well|so|arey)\b/i.test(text) && /\b(don't know|dont know|not sure|no idea|see how|let me see|maybe|depends|confused|will think)\b/i.test(text);
+    const isExplicitVague = /\b(don't know|dont know|not sure|no idea|not decided yet|haven't decided|havent decided|confused|maybe|depends|see how|let me see|will think)\b/i.test(text);
     const hasHardSlotValue = /\b(\d+|apartment|flat|villa|plot|self|invest|whitefield|hennur|bangalore|ready|under construction|month|week|immediate)\b/i.test(text);
     if ((startsWithFillerVague || isExplicitVague) && !hasHardSlotValue && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.Q8_BOOKING_TIMELINE) {
       this.vagueRetriesOnStep++;
@@ -698,8 +900,9 @@ export class ScriptEngine {
 
     // Step 0 -> Step 1 (Greeting answered with confirmation: "Yes", "Speaking", "Yeah", "this is Patrick")
     if (this.currentStep === ScriptStep.GREETING) {
-      // Check if caller introduced themselves with a name (e.g. "hi yes this is Patrick", "I am Patrick", "Patrick here")
+      // Check if caller introduced themselves with a name (e.g. "hi yes this is Patrick", "I am Patrick", "Patrick here", "Not Eric, Patrick")
       const nameMatch = raw.match(/\b(?:this is|i am|im|i'm|it's|its|my name is|speaking)\s+([a-zA-Z]+)\b/i) ||
+                        raw.match(/\bnot\s+[a-zA-Z]+,?\s+(?:i'?m\s+)?([a-zA-Z]+)\b/i) ||
                         raw.match(/\b([a-zA-Z]+)\s+(?:here|speaking)\b/i);
       const commonWords = new Set([
         'yes', 'yeah', 'yep', 'no', 'nope', 'not', 'actually', 'basically', 'honestly', 'literally',
@@ -761,7 +964,8 @@ export class ScriptEngine {
       if (isOffScriptQuery(text) && !isIdentityConfirmed && !extractedName) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: getScriptGreeting(this.data.clientName),
         };
@@ -797,7 +1001,8 @@ export class ScriptEngine {
       if (isOffScriptQuery(text) && !isAffirmative) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Are you currently looking for any investment options in Real Estate?',
         };
@@ -899,7 +1104,8 @@ export class ScriptEngine {
       if (isOffScriptQuery(text)) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Are you looking for an apartment, plot or villas?',
         };
@@ -910,9 +1116,10 @@ export class ScriptEngine {
       if (extractedCount >= 2 && this.data.propertyType) {
         const nextStep = this.getNextUnansweredStep();
         this.currentStep = nextStep;
+        const summaryToken = [this.data.bedrooms, this.data.preferredLocation, this.data.budget].filter(Boolean).join(', ') || this.data.propertyType;
         return {
           handled: true,
-          response: `Got it, noted! ${this.getQuestionPrompt(nextStep)}`,
+          response: `${summaryToken}, noted! ${this.getQuestionPrompt(nextStep)}`,
           step: nextStep,
           shouldClose: nextStep === ScriptStep.COMPLETED,
         };
@@ -983,7 +1190,8 @@ export class ScriptEngine {
       if (isOffScriptQuery(text)) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'How many bedrooms are you looking for?',
         };
@@ -1069,7 +1277,8 @@ export class ScriptEngine {
       if (isOffScriptQuery(text) && !/\b(sq\s*ft|sqft|sft|square\s*feet|feet)\b/i.test(text)) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Any particular size in mind?',
         };
@@ -1078,7 +1287,8 @@ export class ScriptEngine {
       if (!hasSize && isOffScriptQuery(text)) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Any particular size in mind?',
         };
@@ -1115,7 +1325,8 @@ export class ScriptEngine {
       if (!hasPurpose && isOffScriptQuery(text)) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Is it for self use or investment?',
         };
@@ -1148,7 +1359,8 @@ export class ScriptEngine {
         if (isOffScriptQuery(text)) {
           return {
             handled: false,
-            response: '',
+            intent: 'QUESTION_BACK',
+            response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
             step: this.currentStep,
             currentQuestion: 'May I know your budget?',
           };
@@ -1210,34 +1422,31 @@ export class ScriptEngine {
       if (isOffScriptQuery(text)) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Which location do you prefer?',
         };
       }
 
-      this.data.preferredLocation = raw;
+      const locInfo = normalizeLocation(raw);
+      this.data.preferredLocation = locInfo.canonical || raw;
 
-      // Check specific Bangalore zones BEFORE generic "anywhere" (e.g. "anywhere in Koramangala" -> South Bangalore)
-      let ack = 'Got it, noted on the location!';
-      const isAnywhere = /\b(any|anywhere|any location|no preference|flexible|wherever|open|all over|across|dont mind|don't mind|not sure|dont know|don't know)\b/i.test(text);
-
-      if (/\b(north|hebbal|yelahanka|jakkur|devanahalli|manyata|hennur|thanisandra)\b/i.test(text)) {
-        ack = 'North Bangalore, wonderful choice!';
-      } else if (/\b(east|whitefield|marathahalli|sarjapur|bellandur|varthur|kadugodi|hoodi)\b/i.test(text)) {
-        ack = 'East Bangalore, excellent choice!';
-      } else if (/\b(south|hsr|koramangala|electronic city|jp nagar|jayanagar|kanakapura|bannerghatta|btm)\b/i.test(text)) {
-        ack = 'South Bangalore, great choice!';
-      } else if (/\b(west|rajajinagar|malleshwaram|yeshwanthpur|tumkur)\b/i.test(text)) {
-        ack = 'West Bangalore, got it!';
-      } else if (/\b(central|indiranagar|mg road|lavelle|richmond|cbd)\b/i.test(text)) {
-        ack = 'Central Bangalore, prime location!';
-      } else if (isAnywhere) {
-        ack = 'Open to locations across Bangalore, wonderful!';
+      let ack = `${this.data.preferredLocation}, noted!`;
+      if (locInfo.matches.length >= 2) {
+        ack = `${locInfo.matches.join(' or ')}, ${locInfo.zone}, got it!`;
+      } else if (locInfo.canonical === 'Anywhere in Bangalore') {
+        ack = 'Anywhere in Bangalore, Open to locations!';
+      } else if (locInfo.canonical) {
+        if (locInfo.canonical === locInfo.zone) {
+          ack = `${locInfo.canonical}, wonderful choice!`;
+        } else {
+          ack = `${locInfo.canonical}, ${locInfo.zone}, wonderful choice!`;
+        }
       } else {
         const cleanLoc = raw.replace(/^(in|at|around|near|prefer|looking for)\s+/i, '').replace(/[.,!?]/g, '').trim();
         if (cleanLoc.length > 0 && cleanLoc.length <= 30) {
-          ack = `${cleanLoc.charAt(0).toUpperCase() + cleanLoc.slice(1)}, got it!`;
+          ack = `${cleanLoc.charAt(0).toUpperCase() + cleanLoc.slice(1)}, noted!`;
         }
       }
 
@@ -1265,7 +1474,8 @@ export class ScriptEngine {
       if (!hasStatus && isOffScriptQuery(text)) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Are you looking for ready to move in or under construction?',
         };
@@ -1295,7 +1505,8 @@ export class ScriptEngine {
       if (!hasTimeline && isOffScriptQuery(text)) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'How soon are you looking to book?',
         };
@@ -1323,7 +1534,8 @@ export class ScriptEngine {
       if (!hasTime && isOffScriptQuery(text)) {
         return {
           handled: false,
-          response: '',
+          intent: 'QUESTION_BACK',
+          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'May I know what is the best time for us to reach you at?',
         };
