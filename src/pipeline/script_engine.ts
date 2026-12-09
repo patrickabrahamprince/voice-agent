@@ -217,19 +217,26 @@ export function isOffScriptQuery(text: string): boolean {
 
 export function isValidName(name: string): boolean {
   if (!name) return false;
-  const lower = name.toLowerCase().trim();
+  const n = name.trim();
+  const lower = n.toLowerCase();
+  // RULE 1: Reject ALL adverbs - any word ending in 'ly' (directly, actually, basically, honestly, etc.)
+  if (lower.endsWith('ly')) return false;
+  // RULE 2: Reject single-word filler / common words
   const BLOCK = new Set([
-    'actually', 'basically', 'honestly', 'literally', 'well', 'so', 'see', 'listen', 'just', 'like',
-    'okay', 'ok', 'yeah', 'yes', 'hi', 'hello', 'hmm', 'um', 'uh', 'sure', 'right',
-    'looking', 'interested', 'busy', 'speaking', 'calling', 'here', 'there', 'good', 'fine',
-    'available', 'ready', 'no', 'nope', 'not', 'nah', 'of', 'course', 'you', 'know', 'mean',
-    'valued', 'buyer', 'caller', 'unknown', 'wrong', 'someone', 'else',
-    'currently', 'still', 'really', 'very', 'also', 'already', 'done', 'free', 'haan', 'hanji'
+    'well', 'so', 'see', 'listen', 'just', 'like', 'okay', 'ok', 'yeah', 'yes', 'hi', 'hello',
+    'hmm', 'um', 'uh', 'sure', 'right', 'looking', 'interested', 'busy', 'speaking', 'calling',
+    'here', 'there', 'good', 'fine', 'available', 'ready', 'now', 'today', 'please', 'sorry', 'thanks',
+    'no', 'nope', 'not', 'nah', 'of', 'course', 'you', 'know', 'mean', 'haan', 'hanji',
+    'valued', 'buyer', 'caller', 'unknown', 'wrong', 'someone', 'else', 'done', 'free', 'very'
   ]);
   if (BLOCK.has(lower)) return false;
+  // RULE 3: Must be 2-30 chars, only letters + space, starting with a letter
+  if (n.length < 2 || n.length > 30) return false;
+  if (!/^[A-Za-z][a-zA-Z ]+$/.test(n)) return false;
+  // RULE 4: Must NOT be a verb / gerund
   if (lower.endsWith('ing')) return false;
-  if (lower.length < 2 || lower.length > 30) return false;
-  if (!/^[a-zA-Z ]+$/.test(name.trim())) return false;
+  // RULE 5: Must NOT contain generic filler/adverb words
+  if (/\b(directly|actually|basically|honestly|literally|frankly|clearly|really|usually|probably|definitely|certainly|obviously|seriously|totally|exactly|simply|just|still|already|also|even|ever|never|always)\b/.test(lower)) return false;
   return true;
 }
 
