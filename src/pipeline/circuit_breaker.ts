@@ -7,7 +7,7 @@
 class SarvamCircuitBreaker {
   private _isExhausted: boolean = false; // Initialized to false so Sarvam Bulbul TTS runs by default
   private _lastChecked: number = Date.now();
-  private readonly PROBE_INTERVAL_MS = 60 * 1000; // Auto-probe every 60s to detect recharged credits
+  private readonly PROBE_INTERVAL_MS = 10 * 60 * 1000; // Auto-probe every 10 minutes to detect recharged credits without wasting turn latency
 
   get isExhausted(): boolean {
     if (this._isExhausted && Date.now() - this._lastChecked > this.PROBE_INTERVAL_MS) {

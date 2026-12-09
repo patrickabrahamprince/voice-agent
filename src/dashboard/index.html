@@ -3382,7 +3382,7 @@
           if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
           speechSilenceTimer = setTimeout(() => {
             dispatchRecordedUtterance();
-          }, 700);
+          }, 420);
         }
       };
 
@@ -3391,7 +3391,7 @@
           if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
           speechSilenceTimer = setTimeout(() => {
             dispatchRecordedUtterance();
-          }, 350);
+          }, 200);
         }
       };
 
@@ -3429,7 +3429,7 @@
             if ((activeStreamSid || currentLiveStreamSid) && !isDispatching && !isPriyaSpeaking) {
               startMicrophone();
             }
-          }, 250);
+          }, 100);
         }
       };
     }
@@ -3794,7 +3794,7 @@
         currentAgentSpokenText = '';
         setTimeout(() => {
           resumeListeningIfReady();
-        }, 350);
+        }, 120);
       };
 
       try {
@@ -3870,7 +3870,7 @@
           if ((activeStreamSid || currentLiveStreamSid) && !isPriyaSpeaking) {
             startMicrophone();
           }
-        }, 150);
+        }, 50);
       } else if (sid) {
         updateVoiceStatusBar('idle', 'Your Turn', 'Click mic to speak or enter your answer');
       }

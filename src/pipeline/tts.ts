@@ -14,10 +14,59 @@ import { sarvamCircuitBreaker } from './circuit_breaker.js';
 let edgeTtsInstance: MsEdgeTTS | null = null;
 let edgeTtsDecoder: MPEGDecoder | null = null;
 let currentEdgeVoice: string = '';
+let edgeTtsQueue: Promise<any> = Promise.resolve();
 
 /**
- * High-fidelity fallback TTS using Microsoft Azure Neural voice (en-IN-NeerjaNeural / hi-IN-SwaraNeural).
- * Synthesizes ultra-realistic Indian English or Hindi speech, downsampled to 8kHz G.711 mulaw.
+ * High-fidelity 24kHz HD Neural MP3 synthesis using Microsoft Azure Expressive Indian Voices
+ * (en-IN-NeerjaExpressiveNeural / hi-IN-SwaraNeural) with crisp conversational cadence (+12% rate).
+ * Serialized through a lightweight promise queue for WebSocket safety.
+ */
+export function synthesizeEdgeNeuralMp3(
+  normalizedText: string,
+  isHindi: boolean = false
+): Promise<Buffer> {
+  const targetVoice = isHindi ? 'hi-IN-SwaraNeural' : 'en-IN-NeerjaExpressiveNeural';
+  const task = edgeTtsQueue.then(async () => {
+    try {
+      if (!edgeTtsInstance || currentEdgeVoice !== targetVoice) {
+        edgeTtsInstance = new MsEdgeTTS();
+        await edgeTtsInstance.setMetadata(targetVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+        currentEdgeVoice = targetVoice;
+      }
+
+      const { audioStream } = edgeTtsInstance.toStream(normalizedText, { rate: '+12%' });
+      const mp3Chunks: Buffer[] = [];
+
+      audioStream.on('data', (c: Buffer) => mp3Chunks.push(c));
+
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Edge TTS timeout')), 7000);
+        audioStream.on('end', () => {
+          clearTimeout(timeout);
+          resolve();
+        });
+        audioStream.on('error', (err) => {
+          clearTimeout(timeout);
+          reject(err);
+        });
+      });
+
+      return Buffer.concat(mp3Chunks);
+    } catch (err: any) {
+      // Reset instance on socket/stream errors so next call reconnects cleanly
+      edgeTtsInstance = null;
+      currentEdgeVoice = '';
+      console.warn('[Edge HD TTS] Synthesis notice:', err.message);
+      return Buffer.alloc(0);
+    }
+  });
+
+  edgeTtsQueue = task.catch(() => {});
+  return task;
+}
+
+/**
+ * High-fidelity fallback telephony TTS: 24kHz Azure Neural MP3 decoded and downsampled to 8kHz G.711 mulaw.
  * Runs 100% reliably cross-platform (Linux on Render + macOS), requiring 0 API keys and 0 quota.
  */
 export async function synthesizeEdgeTelephonyMulaw(
@@ -25,25 +74,8 @@ export async function synthesizeEdgeTelephonyMulaw(
   isHindi: boolean = false,
   onAudioChunk?: (chunk: Buffer) => void
 ): Promise<Buffer> {
-  const targetVoice = isHindi ? 'hi-IN-SwaraNeural' : 'en-IN-NeerjaNeural';
   try {
-    if (!edgeTtsInstance || currentEdgeVoice !== targetVoice) {
-      edgeTtsInstance = new MsEdgeTTS();
-      await edgeTtsInstance.setMetadata(targetVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-      currentEdgeVoice = targetVoice;
-    }
-
-    const { audioStream } = edgeTtsInstance.toStream(normalizedText);
-    const mp3Chunks: Buffer[] = [];
-
-    audioStream.on('data', (c: Buffer) => mp3Chunks.push(c));
-
-    await new Promise<void>((resolve, reject) => {
-      audioStream.on('end', () => resolve());
-      audioStream.on('error', (err) => reject(err));
-    });
-
-    const fullMp3 = Buffer.concat(mp3Chunks);
+    const fullMp3 = await synthesizeEdgeNeuralMp3(normalizedText, isHindi);
     if (!fullMp3 || fullMp3.length === 0) return Buffer.alloc(0);
 
     if (!edgeTtsDecoder) {
@@ -230,13 +262,10 @@ export async function synthesizeNeuralSpeech(
     : 'ishita_enhi_customer_expressive';
   const isMale = voiceId === 'shubh' || voiceId === 'aditya' || voiceId === 'dev';
   const model = 'bulbul:v4-flash';
-  const cacheKey = `sarvam:${model}:${voiceId}:${normalizedText}`;
+  const cacheKey = `hd_v2:${voiceId}:${normalizedText}`;
 
   const cached = audioCache.get(cacheKey);
   if (cached) return cached;
-
-  const cachedAny = audioCache.get(`any:${normalizedText}`);
-  if (cachedAny) return cachedAny;
 
   // 1. Primary: Try Sarvam AI Bulbul (v4-flash) only if circuit breaker is not tripped
   const sarvamKey = process.env.SARVAM_API_KEY;
@@ -259,9 +288,9 @@ export async function synthesizeNeuralSpeech(
           speaker: v4Speaker,
           model: 'bulbul:v4-flash',
           speech_sample_rate: 24000,
-          pace: 1.0,
+          pace: 1.05,
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(4000),
       });
 
       if (res.ok) {
@@ -274,7 +303,7 @@ export async function synthesizeNeuralSpeech(
           return item;
         }
       } else {
-        if (res.status === 402) {
+        if (res.status === 402 || res.status === 429) {
           sarvamCircuitBreaker.markExhausted();
         }
         const errText = await res.text().catch(() => '');
@@ -285,18 +314,18 @@ export async function synthesizeNeuralSpeech(
     }
   }
 
-  // 2. Secondary High-Fidelity Fallback: Microsoft Azure Neural Indian Voice (en-IN-NeerjaNeural / hi-IN-SwaraNeural)
+  // 2. Secondary High-Fidelity 24kHz HD Neural Voice: Azure Expressive Indian Voice (en-IN-NeerjaExpressiveNeural / hi-IN-SwaraNeural)
+  // Delivered directly as 24kHz HD MP3 (no 8kHz mulaw downsampling!) for crystal-clear human sound in browser
   try {
     const isHindiText = /[\u0900-\u097F]/.test(normalizedText) || /\b(ji|aap|hain|hai|kaunsa|bhk|dekh|rahe|kya|bataiye|bilkul|namaste|theek|dhanyawad|shukriya|hanji|haanji|haan)\b/i.test(normalizedText);
-    const mulaw = await synthesizeEdgeTelephonyMulaw(normalizedText, isHindiText);
-    if (mulaw && mulaw.length > 0) {
-      const wav = mulawToWav(mulaw);
-      const item = { buffer: wav, contentType: 'audio/wav' };
+    const mp3Buf = await synthesizeEdgeNeuralMp3(normalizedText, isHindiText);
+    if (mp3Buf && mp3Buf.length > 200) {
+      const item = { buffer: mp3Buf, contentType: 'audio/mpeg' };
       audioCache.set(cacheKey, item);
       return item;
     }
   } catch (err: any) {
-    console.warn('[Neural TTS Fallback] Edge TTS notice:', err.message);
+    console.warn('[Neural TTS Fallback] Edge HD TTS notice:', err.message);
   }
 
   // 3. Fallback: High-Quality macOS Indian English Neural Synthesis (Tara / Rishi at 24kHz)
@@ -550,6 +579,8 @@ export const TOP_25_PHRASES = [
   "I completely understand. Thank you for your time Eric, have a wonderful day ahead. Goodbye!",
   "Hello Eric, are you still with me?",
   "I seem to be having trouble hearing you. Thank you for your time, Eric. Have a wonderful day ahead! Goodbye.",
+  "Oh, pardon me! May I know who I am speaking with?",
+  "No problem! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?",
   "Got it!",
   "Understood!",
   "Noted."
@@ -557,37 +588,27 @@ export const TOP_25_PHRASES = [
 
 export async function prewarmTtsCache(): Promise<void> {
   const voicesToPrewarm = ['ishita'];
-  console.log(`[TTS] Checking persistent cache for ${TOP_25_PHRASES.length} core Nisha Prasad phrases with Sarvam Bulbul Female Voice...`);
-  let diskHits = 0;
-  let neededSynthesis = 0;
+  console.log(`[TTS] Pre-warming ${TOP_25_PHRASES.length} core Nisha Prasad phrases (HD Audio + Telephony Mulaw)...`);
+  let hdWarmed = 0;
+  let mulawWarmed = 0;
 
   for (const voiceId of voicesToPrewarm) {
     for (const phrase of TOP_25_PHRASES) {
-      const key = telephonyLruCache.normalizeKey(normalizeRealEstateText(phrase), voiceId);
-      const diskPath = path.join(DISK_CACHE_DIR, `${key}.mulaw`);
-      if (fs.existsSync(diskPath)) {
-        try {
-          const diskBuf = fs.readFileSync(diskPath);
-          if (diskBuf && diskBuf.length > 5000) {
-            telephonyLruCache.set(key, diskBuf);
-            diskHits++;
-            continue;
-          }
-        } catch {}
-      }
+      try {
+        // 1. Pre-warm HD browser simulator audio (24kHz Sarvam WAV or Edge Expressive MP3)
+        const hdRes = await synthesizeNeuralSpeech(phrase, voiceId);
+        if (hdRes.buffer.length > 200) hdWarmed++;
 
-      // Only synthesize if not found on disk and circuit breaker is not tripped
-      neededSynthesis++;
-      if (!sarvamCircuitBreaker.isExhausted) {
-        try {
-          await synthesizeTelephonyMulaw(phrase, voiceId);
-        } catch (e: any) {
-          console.warn(`[TTS Prewarm] Failed for [${voiceId}] "${phrase.slice(0, 30)}":`, e.message);
-        }
+        // 2. Pre-warm 8kHz telephony mulaw cache for Plivo phone calls
+        const mulawRes = await synthesizeTelephonyMulaw(phrase, voiceId);
+        if (mulawRes.length > 200) mulawWarmed++;
+      } catch (e: any) {
+        console.warn(`[TTS Prewarm] Notice for "${phrase.slice(0, 30)}":`, e.message);
       }
+      await new Promise((r) => setTimeout(r, 15));
     }
   }
-  console.log(`[TTS] Cache primed: ${diskHits} from persistent disk (0 credits), ${neededSynthesis} synthesized.`);
+  console.log(`[TTS] Cache primed: ${hdWarmed} HD simulator phrases, ${mulawWarmed} telephony phrases.`);
 }
 
 /**
@@ -682,12 +703,13 @@ export async function synthesizeTelephonyMulaw(
     }
   }
 
-  // 3. SECONDARY HIGH-FIDELITY FALLBACK: Microsoft Azure Indian English/Hindi Neural Voice (en-IN-NeerjaNeural / hi-IN-SwaraNeural)
+  // 3. SECONDARY HIGH-FIDELITY FALLBACK: Microsoft Azure Indian Expressive Neural Voice
   // Operates 100% reliably cross-platform (Linux on Render + macOS), 0 credits needed, 0ms quota dependency
   try {
     const isHindiText = /[\u0900-\u097F]/.test(normalizedText) || /\b(ji|aap|hain|hai|kaunsa|bhk|dekh|rahe|kya|bataiye|bilkul|namaste|theek|dhanyawad|shukriya|hanji|haanji|haan)\b/i.test(normalizedText);
     const edgeMulaw = await synthesizeEdgeTelephonyMulaw(normalizedText, isHindiText, onAudioChunk);
     if (edgeMulaw && edgeMulaw.length > 0) {
+      telephonyLruCache.set(cacheKey, edgeMulaw);
       console.log(`[TTS Edge Fallback] Synthesized ${edgeMulaw.length} bytes for Nisha Prasad ("${normalizedText.slice(0, 35)}...")`);
       return edgeMulaw;
     }
