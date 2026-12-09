@@ -58,9 +58,11 @@ class GoogleSheetsService {
   }
 
   private initClient(): void {
-    if (!this.sheetId || !this.clientEmail || !this.privateKey) {
+    const isPlaceholderKey = !this.privateKey || this.privateKey.includes('...') || this.privateKey.includes('your_') || this.privateKey.length < 200;
+    const isPlaceholderSheet = !this.sheetId || this.sheetId.includes('your_');
+    if (isPlaceholderSheet || !this.clientEmail || isPlaceholderKey) {
       console.warn(
-        '[GoogleSheets] Missing credentials (GOOGLE_SHEET_ID, GOOGLE_SERVICE_ACCOUNT_EMAIL, or GOOGLE_PRIVATE_KEY). Leads will still be saved to SQLite fallback.'
+        '[GoogleSheets] Missing or placeholder credentials (GOOGLE_SHEET_ID, GOOGLE_SERVICE_ACCOUNT_EMAIL, or GOOGLE_PRIVATE_KEY). Leads will still be saved to SQLite fallback.'
       );
       return;
     }
