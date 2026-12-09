@@ -916,10 +916,9 @@ export class VoiceSession {
           markNumberDnd(this.callerNumber, cleanedText);
           this.qualifier?.markDnd();
         }
-        const clientName = this.scriptEngine.getClientName() || 'Eric';
         const politeExit = isExplicitDnd
           ? `Sure, I won't call you again. Goodbye.`
-          : `I completely understand. Thank you for your time ${clientName}, have a wonderful day ahead. Goodbye!`;
+          : `I completely understand. Thank you for your time, have a wonderful day ahead. Goodbye!`;
         this.conversationHistory.push({ role: 'user', content: cleanedText });
         this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
         await this.speakText(politeExit);
@@ -1230,17 +1229,15 @@ export class VoiceSession {
       this.deadAirPromptCount++;
       console.log(`[DeadAir Timer] Silence detected. Triggering prompt #${this.deadAirPromptCount}...`);
 
-      const clientName = this.scriptEngine.getClientName() || 'Eric';
-
       if (this.deadAirPromptCount === 1) {
-        const prompt = `Hello ${clientName}, are you still with me?`;
+        const prompt = `Hello, are you still with me?`;
 
         this.conversationHistory.push({ role: 'assistant', content: prompt });
         this.fullTranscriptLines.push(`${this.agentName}: ${prompt}`);
         await this.speakText(prompt);
         this.armDeadAirTimer();
       } else if (this.deadAirPromptCount >= 2) {
-        const farewell = `I seem to be having trouble hearing you. Thank you for your time, ${clientName}. Have a wonderful day ahead! Goodbye.`;
+        const farewell = `I seem to be having trouble hearing you. Thank you for your time. Have a wonderful day ahead! Goodbye.`;
 
         this.conversationHistory.push({ role: 'assistant', content: farewell });
         this.fullTranscriptLines.push(`${this.agentName}: ${farewell}`);

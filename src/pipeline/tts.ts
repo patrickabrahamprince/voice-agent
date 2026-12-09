@@ -512,9 +512,9 @@ class MulawLruCache {
 export const telephonyLruCache = new MulawLruCache(500);
 
 export const TOP_25_PHRASES = [
-  "Hi, am I speaking with Eric Dsouza? Good Morning, Eric.",
-  "Hi, am I speaking with Eric Dsouza? Good Afternoon, Eric.",
-  "Hi, am I speaking with Eric Dsouza? Good Evening, Eric.",
+  "Hi, good morning! I'm Nisha Prasad, Property Advisor.",
+  "Hi, good afternoon! I'm Nisha Prasad, Property Advisor.",
+  "Hi, good evening! I'm Nisha Prasad, Property Advisor.",
   "Great to connect with you, Eric! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?",
   "That's wonderful! Are you looking for an apartment, plot or villas?",
   "Are you looking for an apartment, plot or villas?",
@@ -581,7 +581,7 @@ export const TOP_25_PHRASES = [
   "I completely understand. Thank you for your time Eric, have a wonderful day ahead. Goodbye!",
   "Hello Eric, are you still with me?",
   "I seem to be having trouble hearing you. Thank you for your time, Eric. Have a wonderful day ahead! Goodbye.",
-  "Oh, pardon me! May I know who I am speaking with?",
+  "No problem! Just wanted to know, are you currently looking for any investment options in Real Estate?",
   "No problem! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?",
   "Sure, I won't call you again. Goodbye.",
   "1 Cr, noted! Which location do you prefer?",

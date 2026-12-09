@@ -205,14 +205,9 @@ export function getTimeOfDayGreeting(): string {
   }
 }
 
-export function getScriptGreeting(fullName: string = 'Eric Dsouza'): string {
-  const tod = getTimeOfDayGreeting();
-  if (fullName && fullName.trim() && !['there', 'valued buyer', 'caller', 'unknown', ''].includes(fullName.trim().toLowerCase())) {
-    const trimmed = fullName.trim();
-    const firstName = trimmed.split(' ')[0] || trimmed;
-    return `Hi, am I speaking with ${trimmed}? ${tod}, ${firstName}.`;
-  }
-  return `Hello, ${tod}! I am Nisha Prasad from Mittal Palms. Just wanted to know are you currently looking for any investment options in Real Estate?`;
+export function getScriptGreeting(_fullName?: string): string {
+  const tod = getTimeOfDayGreeting().toLowerCase();
+  return `Hi, ${tod}! I'm Nisha Prasad, Property Advisor.`;
 }
 
 export interface QualificationData {
@@ -682,28 +677,17 @@ export class ScriptEngine {
       });
     }
 
-    // B. WRONG NUMBER / NOT THE PERSON (outside GREETING or explicit "wrong number" without an introduced name)
+    // B. WRONG NUMBER / NOT THE PERSON
     const hasIntroducedNameAtGreeting = this.currentStep === ScriptStep.GREETING && /\b(?:this is|i am|im|i'm|my name is)\s+([a-zA-Z]+)\b/i.test(raw);
     if (!hasIntroducedNameAtGreeting && (/\b(wrong number|you.*wrong)\b/i.test(text) || (this.currentStep > ScriptStep.GREETING && /\b(not eric|who is this|who are you)\b/i.test(text)))) {
-      const targetName = this.isKnownName() ? this.data.clientName : 'Eric';
-      if (this.awaitingNameAfterNo) {
-        this.currentStep = ScriptStep.COMPLETED;
-        return finalize({
-          handled: true,
-          intent: 'WRONG_NUMBER',
-          response: 'Sorry for the trouble. Have a wonderful day ahead! Goodbye.',
-          step: ScriptStep.COMPLETED,
-          shouldClose: true,
-        });
-      }
-      this.awaitingNameAfterNo = true;
-      this.currentStep = ScriptStep.GREETING;
-      return {
+      this.currentStep = ScriptStep.COMPLETED;
+      return finalize({
         handled: true,
         intent: 'WRONG_NUMBER',
-        response: `Sorry for the trouble, is this ${targetName}? If not, may I know who I'm speaking with?`,
-        step: ScriptStep.GREETING,
-      };
+        response: 'Sorry for the trouble. Have a wonderful day ahead! Goodbye.',
+        step: ScriptStep.COMPLETED,
+        shouldClose: true,
+      });
     }
 
     // C. TRANSFER / HUMAN NOW (exclude callback requests like "call me" / "your agent can give me a call")
@@ -939,23 +923,12 @@ export class ScriptEngine {
       } else {
         const isNegativeIdentity = /\b(no|nope|nah|not really|not actually|not me|not him|not her|wrong person|wrong number|not\s+eric|someone else|he is not|she is not|not available)\b/i.test(text);
         if (isNegativeIdentity) {
-          if (this.awaitingNameAfterNo) {
-            // Caller declined to share name -> keep existing lead name (Eric) and continue politely
-            if (!this.data.clientName) this.data.clientName = 'Eric';
-            this.awaitingNameAfterNo = false;
-            this.currentStep = ScriptStep.CONFIRM_INTEREST;
-            return {
-              handled: true,
-              response: `No problem! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?`,
-              step: ScriptStep.CONFIRM_INTEREST,
-            };
-          }
-          if (!this.data.clientName) this.data.clientName = 'Eric';
-          this.awaitingNameAfterNo = true;
+          this.awaitingNameAfterNo = false;
+          this.currentStep = ScriptStep.CONFIRM_INTEREST;
           return {
             handled: true,
-            response: `Oh, pardon me! May I know who I am speaking with?`,
-            step: ScriptStep.GREETING,
+            response: 'No problem! Just wanted to know, are you currently looking for any investment options in Real Estate?',
+            step: ScriptStep.CONFIRM_INTEREST,
           };
         }
       }
@@ -973,12 +946,9 @@ export class ScriptEngine {
 
       this.awaitingNameAfterNo = false;
       this.currentStep = ScriptStep.CONFIRM_INTEREST;
-      const greetingAck = this.data.clientName && !['there', 'valued buyer', 'caller', 'unknown'].includes(this.data.clientName.toLowerCase())
-        ? `Great to connect with you, ${this.data.clientName}!`
-        : `Great to connect with you!`;
       return {
         handled: true,
-        response: `${greetingAck} I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?`,
+        response: 'Great to connect with you! Just wanted to know, are you currently looking for any investment options in Real Estate?',
         step: ScriptStep.CONFIRM_INTEREST,
       };
     }
@@ -988,10 +958,9 @@ export class ScriptEngine {
       const isNegative = /\b(no|not|nah|nope|not looking|no investment)\b/i.test(text);
       if (isNegative) {
         this.currentStep = ScriptStep.COMPLETED;
-        const namePart = this.isKnownName() ? ` ${this.data.clientName}` : '';
         return {
           handled: true,
-          response: `I completely understand. Thank you for your time${namePart}, have a wonderful day ahead. Goodbye!`,
+          response: 'I completely understand. Thank you for your time, have a wonderful day ahead. Goodbye!',
           step: ScriptStep.COMPLETED,
           shouldClose: true,
         };
@@ -1543,7 +1512,6 @@ export class ScriptEngine {
 
       this.data.bestTimeToReach = raw;
       this.currentStep = ScriptStep.COMPLETED;
-      const perfectPrefix = this.isKnownName() ? `Perfect, ${this.data.clientName}!` : 'Perfect!';
       const summaryParts = [
         this.data.budget ? `budget ${this.data.budget}` : null,
         this.data.preferredLocation ? this.data.preferredLocation : null,
@@ -1555,17 +1523,16 @@ export class ScriptEngine {
         : '';
       return {
         handled: true,
-        response: `${perfectPrefix} We will reach out to you then.${confirmSummary} Thank you so much, and have a wonderful day! Goodbye.`,
+        response: `Perfect! We will reach out to you then.${confirmSummary} Thank you so much, and have a wonderful day! Goodbye.`,
         step: ScriptStep.COMPLETED,
         shouldClose: true,
       };
     }
 
     // Completed
-    const thankPrefix = this.isKnownName() ? `Thank you for your time, ${this.data.clientName}!` : 'Thank you for your time!';
     return {
       handled: true,
-      response: `${thankPrefix} Have a wonderful day. Goodbye!`,
+      response: 'Thank you for your time! Have a wonderful day. Goodbye!',
       step: ScriptStep.COMPLETED,
       shouldClose: true,
     };
