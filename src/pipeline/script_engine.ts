@@ -548,14 +548,14 @@ export class ScriptEngine {
       if (/\b(flexible|depends|not decided|no limit|open)\b/i.test(text)) {
         ack = 'Flexible on the budget, understood!';
       } else if (/\b(cr|crore|crores)\b/i.test(text)) {
-        const cleanBudget = raw.replace(/^(any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[.,!?]/g, '').trim();
+        const cleanBudget = raw.replace(/^(any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
         if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
           ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
         } else {
           ack = 'Noted on the budget in crores!';
         }
       } else if (/\b(lakh|lakhs|lac|lacs)\b/i.test(text)) {
-        const cleanBudget = raw.replace(/^(any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[.,!?]/g, '').trim();
+        const cleanBudget = raw.replace(/^(any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
         if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
           ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
         } else {
