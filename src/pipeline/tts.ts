@@ -262,10 +262,11 @@ export async function synthesizeNeuralSpeech(
     : 'ishita_enhi_customer_expressive';
   const isMale = voiceId === 'shubh' || voiceId === 'aditya' || voiceId === 'dev';
   const model = 'bulbul:v4-flash';
-  const cacheKey = `hd_v2:${voiceId}:${normalizedText}`;
+  const sarvamCacheKey = `sarvam:v4:${voiceId}:${normalizedText}`;
+  const edgeCacheKey = `edge:hd:${voiceId}:${normalizedText}`;
 
-  const cached = audioCache.get(cacheKey);
-  if (cached) return cached;
+  const cachedSarvam = audioCache.get(sarvamCacheKey);
+  if (cachedSarvam) return cachedSarvam;
 
   // 1. Primary: Try Sarvam AI Bulbul (v4-flash) only if circuit breaker is not tripped
   const sarvamKey = process.env.SARVAM_API_KEY;
@@ -299,7 +300,7 @@ export async function synthesizeNeuralSpeech(
         if (base64Audio) {
           const buf = Buffer.from(base64Audio, 'base64');
           const item = { buffer: buf, contentType: 'audio/wav' };
-          audioCache.set(cacheKey, item);
+          audioCache.set(sarvamCacheKey, item);
           return item;
         }
       } else {
@@ -314,14 +315,15 @@ export async function synthesizeNeuralSpeech(
     }
   }
 
-  // 2. Secondary High-Fidelity 24kHz HD Neural Voice: Azure Expressive Indian Voice (en-IN-NeerjaExpressiveNeural / hi-IN-SwaraNeural)
-  // Delivered directly as 24kHz HD MP3 (no 8kHz mulaw downsampling!) for crystal-clear human sound in browser
+  // 2. Secondary High-Fidelity 24kHz HD Neural Voice: Azure Expressive Indian Voice
+  const cachedEdge = audioCache.get(edgeCacheKey);
+  if (cachedEdge) return cachedEdge;
   try {
     const isHindiText = /[\u0900-\u097F]/.test(normalizedText) || /\b(ji|aap|hain|hai|kaunsa|bhk|dekh|rahe|kya|bataiye|bilkul|namaste|theek|dhanyawad|shukriya|hanji|haanji|haan)\b/i.test(normalizedText);
     const mp3Buf = await synthesizeEdgeNeuralMp3(normalizedText, isHindiText);
     if (mp3Buf && mp3Buf.length > 200) {
       const item = { buffer: mp3Buf, contentType: 'audio/mpeg' };
-      audioCache.set(cacheKey, item);
+      audioCache.set(edgeCacheKey, item);
       return item;
     }
   } catch (err: any) {
@@ -336,7 +338,7 @@ export async function synthesizeNeuralSpeech(
       const buffer = await synthesizeMacSpeech(normalizedText, macVoice, 24000);
       if (buffer && buffer.length > 0) {
         const item = { buffer, contentType: 'audio/wav' };
-        audioCache.set(cacheKey, item);
+        audioCache.set(edgeCacheKey, item);
         return item;
       }
     } catch (macErr: any) {
@@ -704,12 +706,11 @@ export async function synthesizeTelephonyMulaw(
   }
 
   // 3. SECONDARY HIGH-FIDELITY FALLBACK: Microsoft Azure Indian Expressive Neural Voice
-  // Operates 100% reliably cross-platform (Linux on Render + macOS), 0 credits needed, 0ms quota dependency
+  // Operates 100% reliably cross-platform (Linux on Render + macOS), 0 credits needed. Do NOT overwrite persistent Sarvam disk cache!
   try {
     const isHindiText = /[\u0900-\u097F]/.test(normalizedText) || /\b(ji|aap|hain|hai|kaunsa|bhk|dekh|rahe|kya|bataiye|bilkul|namaste|theek|dhanyawad|shukriya|hanji|haanji|haan)\b/i.test(normalizedText);
     const edgeMulaw = await synthesizeEdgeTelephonyMulaw(normalizedText, isHindiText, onAudioChunk);
     if (edgeMulaw && edgeMulaw.length > 0) {
-      telephonyLruCache.set(cacheKey, edgeMulaw);
       console.log(`[TTS Edge Fallback] Synthesized ${edgeMulaw.length} bytes for Nisha Prasad ("${normalizedText.slice(0, 35)}...")`);
       return edgeMulaw;
     }
