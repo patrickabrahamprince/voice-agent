@@ -106,9 +106,34 @@ const WORD_TO_DIGIT: Record<string, string> = {
  * - "nothing and mine" / "nothing in mine" -> "nothing in mind"
  * - "3 BH" / "2 B H K" -> "3 BHK" / "2 BHK"
  */
+export function normalizeBudgetSpeech(text: string): string {
+  let t = text.toLowerCase();
+
+  // Handle "to" ONLY when it means "two" before money units
+  t = t.replace(/\bto\s+(crore|lakh|cross|crose|kross|karod)\b/g, '2 $1');
+  // crore mis-hearings
+  t = t.replace(/\b(cross|crose|kross|karod|kroor|koror|crores?|crs?)\b/g, 'crore');
+  // lakh mis-hearings
+  t = t.replace(/\b(lacks|lax|laak|lacks?)\b/g, 'lakh');
+  // word numbers (multi-word decimals first so "one" doesn't clobber "one point five")
+  const words: Record<string, string> = {
+    'one point five': '1.5',
+    'two point five': '2.5',
+    'one': '1',
+    'two': '2',
+    'three': '3',
+    'four': '4',
+    'five': '5',
+  };
+  for (const [k, v] of Object.entries(words)) {
+    t = t.replace(new RegExp(`\\b${k}\\b`, 'g'), v);
+  }
+  return t;
+}
+
 export function repairRealEstateStt(rawText: string): string {
   if (!rawText) return '';
-  let text = rawText;
+  let text = normalizeBudgetSpeech(rawText);
 
   // 1. "nothing and mine" / "nothing in mine" / "no thing in mind" -> "nothing in mind"
   text = text.replace(/\b(nothing|no\s*thing)\s+(and|in|on)\s+(mine|mind)\b/gi, 'nothing in mind');
@@ -222,14 +247,9 @@ export class ScriptEngine {
    * (e.g. "I want a 2BHK in Whitefield under 1Cr").
    */
   private extractInlineEntities(raw: string): number {
-    // Normalize spaced STT transcriptions like "2 B H K" -> "2 BHK" and word-numbers before crore/lakh
-    const normalized = raw
-      .replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK')
-      .replace(/\bone\s+(cr|crore|crores|lakh|lakhs)\b/gi, '1 $1')
-      .replace(/\btwo\s+(cr|crore|crores|lakh|lakhs)\b/gi, '2 $1')
-      .replace(/\bthree\s+(cr|crore|crores|lakh|lakhs)\b/gi, '3 $1')
-      .replace(/\bfour\s+(cr|crore|crores|lakh|lakhs)\b/gi, '4 $1')
-      .replace(/\bfive\s+(cr|crore|crores|lakh|lakhs)\b/gi, '5 $1');
+    // Normalize spaced STT transcriptions like "2 B H K" -> "2 BHK" and budget speech before extraction
+    const normalized = normalizeBudgetSpeech(raw)
+      .replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
     const lower = normalized.toLowerCase();
     let count = 0;
 
@@ -273,10 +293,17 @@ export class ScriptEngine {
     }
 
     if (!this.data.budget) {
-      const budgetMatch = normalized.match(/\b((?:under|below|around|upto|up to|between|within)?\s*\d+(?:\.\d+)?(?:\s*(?:to|-)\s*\d+(?:\.\d+)?)?\s*(?:cr|crore|crores|lakh|lakhs|lac|lacs|k))\b/i);
-      if (budgetMatch && budgetMatch[1]) {
-        this.data.budget = budgetMatch[1].trim();
+      const budgetMatches = [...normalized.matchAll(/(\d+(\.\d+)?)\s*(crore|lakh)/gi)];
+      if (budgetMatches.length > 0) {
+        const last = budgetMatches[budgetMatches.length - 1];
+        this.data.budget = `${last[1]} ${last[3].toLowerCase() === 'crore' ? 'Cr' : 'Lakh'}`;
         count++;
+      } else {
+        const budgetMatch = normalized.match(/\b((?:under|below|around|upto|up to|between|within)?\s*\d+(?:\.\d+)?(?:\s*(?:to|-)\s*\d+(?:\.\d+)?)?\s*(?:cr|crore|crores|lakh|lakhs|lac|lacs|k))\b/i);
+        if (budgetMatch && budgetMatch[1]) {
+          this.data.budget = budgetMatch[1].trim();
+          count++;
+        }
       }
     }
 
