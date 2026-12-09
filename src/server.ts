@@ -47,12 +47,9 @@ await app.register(fastifyFormbody);
 
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-if (process.env.NODE_ENV === 'production' && !ADMIN_PASSWORD) {
-  throw new Error('FATAL: ADMIN_PASSWORD environment variable is required in production.');
-}
 const ADMIN_SECRET_TOKEN = process.env.ADMIN_SECRET_TOKEN || '';
-if (process.env.NODE_ENV === 'production' && !ADMIN_SECRET_TOKEN) {
-  throw new Error('FATAL: ADMIN_SECRET_TOKEN environment variable is required in production.');
+if (!ADMIN_SECRET_TOKEN || !ADMIN_PASSWORD) {
+  console.warn('[Auth] ADMIN_SECRET_TOKEN / ADMIN_PASSWORD not set - admin login disabled until env vars are set in Render.');
 }
 
 function parseCookies(cookieHeader?: string): Record<string, string> {
@@ -158,15 +155,15 @@ app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) =>
  * Auth API: Sign In with Username and Password
  */
 app.post('/api/auth/login', async (request: FastifyRequest<{ Body: { username?: string; password?: string } }>, reply) => {
+  if (!ADMIN_SECRET_TOKEN || !ADMIN_PASSWORD) {
+    return reply.code(503).send({ success: false, error: 'Admin login not configured - set ADMIN env vars in Render.' });
+  }
   const { username, password } = request.body || {};
   if (!username || !password) {
     return reply.code(400).send({ success: false, error: 'Username and password are required.' });
   }
 
-  if (ADMIN_PASSWORD && username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
-    if (!ADMIN_SECRET_TOKEN) {
-      return reply.code(500).send({ success: false, error: 'Server ADMIN_SECRET_TOKEN is not configured.' });
-    }
+  if (username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
     reply.header('Set-Cookie', `admin_token=${ADMIN_SECRET_TOKEN}; Path=/; SameSite=Lax; Max-Age=2592000`);
     return reply.send({
       success: true,
