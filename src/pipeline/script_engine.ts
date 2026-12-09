@@ -138,6 +138,10 @@ export function repairRealEstateStt(rawText: string): string {
   // 1. "nothing and mine" / "nothing in mine" / "no thing in mind" -> "nothing in mind"
   text = text.replace(/\b(nothing|no\s*thing)\s+(and|in|on)\s+(mine|mind)\b/gi, 'nothing in mind');
 
+  // 1b. Phonetic "blot" -> "plot", and merged "2 cr23 crore" -> "2 to 3 crore"
+  text = text.replace(/\b(blot|plott)\b/gi, 'plot');
+  text = text.replace(/\b(\d+(?:\.\d+)?)\s*(?:cr|crore)\s*2(\d+(?:\.\d+)?)\s*(?:cr|crore)\b/gi, '$1 to $2 crore');
+
   // 2. BHK variations ("2 B H K", "3 BH", "fore vhk", "tree bhk", "to bhk")
   text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
   text = text.replace(/\b(\d+)\s*b\s*h\b(?![a-z])/gi, '$1 BHK');
@@ -182,8 +186,9 @@ export function isOffScriptQuery(text: string): boolean {
   const lower = (text || '').toLowerCase().trim();
   if (!lower) return false;
 
-  // Direct questions
+  // Direct questions (do NOT treat "what I just said ..." clarifications as questions)
   if (lower.includes('?')) return true;
+  if (/^what\s+(i|we)\s+(just\s+)?said\b/i.test(lower)) return false;
   if (/^(who|what|why|where|how|which|when|can you|could you|tell me|is this|are you|kya|kaun|kaha|kahan|kaise|kyun|kyu)\b/i.test(lower)) return true;
 
   // Identity or company inquiries
@@ -963,14 +968,14 @@ export class ScriptEngine {
       if (/\b(flexible|depends|not decided|not fixed|haven't decided|havent decided|no limit|no budget|nothing|nothing in mind|no preference|open|not sure|dont know|don't know)\b/i.test(text)) {
         ack = 'Flexible on the budget, understood!';
       } else if (/\b(cr|crore|crores)\b/i.test(text)) {
-        const cleanBudget = raw.replace(/^(i just said|i said|it is|its|it's|my budget is|any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
+        const cleanBudget = raw.replace(/^(what i just said|i just said|i said|it is|its|it's|my budget is|anywhere between|anywhere|any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
         if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
           ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
         } else {
           ack = 'Noted on the budget in crores!';
         }
       } else if (/\b(lakh|lakhs|lac|lacs)\b/i.test(text)) {
-        const cleanBudget = raw.replace(/^(any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
+        const cleanBudget = raw.replace(/^(what i just said|i just said|anywhere between|anywhere|any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
         if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
           ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
         } else {
@@ -999,12 +1004,11 @@ export class ScriptEngine {
 
       this.data.preferredLocation = raw;
 
+      // Check specific Bangalore zones BEFORE generic "anywhere" (e.g. "anywhere in Koramangala" -> South Bangalore)
       let ack = 'Got it, noted on the location!';
       const isAnywhere = /\b(any|anywhere|any location|no preference|flexible|wherever|open|all over|across|dont mind|don't mind|not sure|dont know|don't know)\b/i.test(text);
 
-      if (isAnywhere) {
-        ack = 'Open to locations across Bangalore, wonderful!';
-      } else if (/\b(north|hebbal|yelahanka|jakkur|devanahalli|manyata|hennur|thanisandra)\b/i.test(text)) {
+      if (/\b(north|hebbal|yelahanka|jakkur|devanahalli|manyata|hennur|thanisandra)\b/i.test(text)) {
         ack = 'North Bangalore, wonderful choice!';
       } else if (/\b(east|whitefield|marathahalli|sarjapur|bellandur|varthur|kadugodi|hoodi)\b/i.test(text)) {
         ack = 'East Bangalore, excellent choice!';
@@ -1014,6 +1018,8 @@ export class ScriptEngine {
         ack = 'West Bangalore, got it!';
       } else if (/\b(central|indiranagar|mg road|lavelle|richmond|cbd)\b/i.test(text)) {
         ack = 'Central Bangalore, prime location!';
+      } else if (isAnywhere) {
+        ack = 'Open to locations across Bangalore, wonderful!';
       } else {
         const cleanLoc = raw.replace(/^(in|at|around|near|prefer|looking for)\s+/i, '').replace(/[.,!?]/g, '').trim();
         if (cleanLoc.length > 0 && cleanLoc.length <= 30) {
@@ -1021,12 +1027,22 @@ export class ScriptEngine {
         }
       }
 
+      // Plots do not have "ready to move in or under construction" -> skip Q7 straight to Q8 Booking Timeline
+      if (/\b(plot|plots|land)\b/i.test(this.data.propertyType || '')) {
+        this.currentStep = ScriptStep.Q8_BOOKING_TIMELINE;
+        return finalize({
+          handled: true,
+          response: `${ack} How soon are you looking to book?`,
+          step: ScriptStep.Q8_BOOKING_TIMELINE,
+        });
+      }
+
       this.currentStep = ScriptStep.Q7_CONSTRUCTION_STATUS;
-      return {
+      return finalize({
         handled: true,
         response: `${ack} Are you looking for ready to move in or under construction?`,
         step: ScriptStep.Q7_CONSTRUCTION_STATUS,
-      };
+      });
     }
 
     // Step 8 -> Step 9 (Q7 answered -> Q8 Booking timeline)

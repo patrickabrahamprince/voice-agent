@@ -2928,6 +2928,8 @@
 
     const renderedLiveBubbleKeys = new Map();
     let renderedPollerTranscriptIndex = 0;
+    let lastCallerBubbleAt = 0;
+    let lastCallerBubbleEl = null;
 
     function appendLiveBubble(role, author, text, elapsedSecStr) {
       const feed = document.getElementById('live-dialogue-feed');
@@ -2945,6 +2947,14 @@
       const now = Date.now();
       const lastSeenAt = renderedLiveBubbleKeys.get(key);
       if (lastSeenAt && (now - lastSeenAt) < 2500) {
+        return;
+      }
+
+      // If SSE caller_speech arrives right after raw client bubble (<2.5s), replace text in-place instead of rendering 2 Customer bubbles!
+      if (role === 'caller' && lastCallerBubbleEl && (now - lastCallerBubbleAt) < 2500 && feed.contains(lastCallerBubbleEl)) {
+        const textEl = lastCallerBubbleEl.querySelector('.live-bubble-text');
+        if (textEl) textEl.innerText = cleanText;
+        renderedLiveBubbleKeys.set(key, now);
         return;
       }
 
@@ -2996,6 +3006,10 @@
 
       feed.appendChild(bubble);
       feed.scrollTop = feed.scrollHeight;
+      if (role === 'caller') {
+        lastCallerBubbleEl = bubble;
+        lastCallerBubbleAt = now;
+      }
     }
 
     async function sendLiveUtterance() {
