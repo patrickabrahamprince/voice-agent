@@ -1135,6 +1135,7 @@ app.post(
     const history = body.history;
 
     let session = activeSimulators.get(streamSid);
+    const wasResurrected = !session;
     if (!session) {
       app.log.info({ streamSid }, '[Simulator] Transparently resurrecting serverless session');
       session = createVirtualSession(streamSid, body.callerNumber || '+91-9880012345', body.callerName);
@@ -1148,8 +1149,13 @@ app.post(
       session.setClientName(body.callerName);
     }
 
-    if (history && Array.isArray(history) && history.length > 0) {
-      session.setConversationHistory(history);
+    if (wasResurrected && history && Array.isArray(history) && history.length > 0) {
+      // Exclude trailing current utterance because processCallerUtterance(text) will execute it next
+      const last = history[history.length - 1];
+      const priorHistory = (last && last.role === 'user' && (last.content || '').trim() === text.trim())
+        ? history.slice(0, -1)
+        : history;
+      session.setConversationHistory(priorHistory, true);
     }
 
     const agentName = 'Nisha Prasad';

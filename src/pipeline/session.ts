@@ -9,11 +9,14 @@ import { callEventsBroadcaster } from './events.js';
 import { CallAudioRecorder } from './recorder.js';
 import { semanticTurnDetector, STANDALONE_VALID_ANSWERS } from './turn_detector.js';
 import { isTransferIntent, transferCallToHuman, plivoClient } from './transfer.js';
-import { ScriptEngine, getScriptGreeting } from './script_engine.js';
+import { ScriptEngine, ScriptStep, getScriptGreeting } from './script_engine.js';
 
 function repairTelephonyTranscript(rawText: string): string {
   if (!rawText) return '';
   let text = rawText;
+
+  // Collapse spaced STT transcriptions like "2 B H K" -> "2 BHK"
+  text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
 
   // 4 BHK misrecognitions (e.g., "FORE VHK", "for vhk", "poor wage", "four wage")
   text = text.replace(/\b(fore|for|poor|pour|foor)\s*(vhk|vhks|wage|wages|bhk|bhks|phk)\b/gi, '4 BHK');
@@ -965,14 +968,18 @@ export class VoiceSession {
         this.conversationHistory.push({ role: 'assistant', content: response });
         this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${response}`);
 
-        // Broadcast lead updates
+        // Broadcast lead updates & persist partial progress incrementally to SQLite
         const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
         const qualifier = activeQualifiers.get(qualifierKey);
         if (qualifier) {
           qualifier.extractEntities(cleanedText);
-          const engineName = this.scriptEngine.getClientName();
-          if (engineName && engineName !== 'Eric' && engineName !== 'Eric Dsouza') {
+          const engineData = this.scriptEngine.getData();
+          const engineName = engineData.clientName;
+          if (engineName && engineName !== 'Eric' && engineName !== 'Eric Dsouza' && engineName !== 'there') {
             qualifier.setCallerName(engineName);
+          }
+          if (engineData.bestTimeToReach) {
+            qualifier.setFollowUpTime(engineData.bestTimeToReach);
           }
           const state = qualifier.getState();
           callEventsBroadcaster.broadcast({
@@ -986,10 +993,23 @@ export class VoiceSession {
               intent: state.intent,
               location: state.preferredLocation,
               callerName: state.callerName,
+              followUpTime: state.followUpTime,
               isQualified: state.isQualified,
               leadQuality: state.leadQuality,
             },
           });
+        }
+
+        // Incremental SQLite persistence on every turn (protects against mid-call crashes)
+        if (this.callId) {
+          try {
+            updateCall(
+              this.callId,
+              Math.round((Date.now() - this.startTime) / 1000),
+              this.fullTranscriptLines.join('\n'),
+              `In-progress qualification call (${this.scriptEngine.getData().propertyType || 'Real Estate'})`
+            );
+          } catch {}
         }
 
         if (scriptResult.shouldClose) {
@@ -1377,12 +1397,23 @@ export class VoiceSession {
     return this.callerNumber;
   }
 
-  public setConversationHistory(history: ChatMessage[]): void {
+  public setConversationHistory(history: ChatMessage[], replayIntoScript: boolean = false): void {
     const systemPrompt = llmPipeline.getPromptWithLearnings(this.callerNumber, this.agentName);
+    const cleaned = history.filter((m) => m.role !== 'system');
     this.conversationHistory = [
       { role: 'system', content: systemPrompt },
-      ...history.filter((m) => m.role !== 'system'),
+      ...cleaned,
     ];
+
+    // Crash recovery: if ScriptEngine was freshly initialized (Step 0), replay prior user turns
+    // so a resurrected simulator session resumes at the exact step instead of restarting from Q1!
+    if (replayIntoScript && this.scriptEngine.getStep() === ScriptStep.GREETING && cleaned.some((m) => m.role === 'user')) {
+      for (const msg of cleaned) {
+        if (msg.role === 'user' && msg.content) {
+          this.scriptEngine.getNextScriptLine(repairTelephonyTranscript(msg.content));
+        }
+      }
+    }
   }
 
   public getConversationHistory(): ChatMessage[] {

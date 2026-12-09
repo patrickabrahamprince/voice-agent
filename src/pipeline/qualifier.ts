@@ -56,6 +56,15 @@ export class QualificationEngine {
     }
   }
 
+  public setFollowUpTime(timeStr: string | null | undefined): void {
+    if (timeStr && timeStr.trim()) {
+      const cleaned = timeStr.trim();
+      this.state.followUpTime = /ist/i.test(cleaned) ? cleaned : `${cleaned} (IST)`;
+      this.state.isQualified = true;
+      this.state.leadQuality = this.state.leadQuality || 'Good Lead';
+    }
+  }
+
   public getState(): LeadQualificationState {
     return { ...this.state };
   }
@@ -104,8 +113,9 @@ export class QualificationEngine {
     }
 
     // Location
-    if (text.includes('jakkur') || text.includes('hebbal') || text.includes('manyata') || text.includes('north bangalore') || text.includes('yelahanka')) {
-      this.state.preferredLocation = 'Jakkur / North Bangalore';
+    const locMatch = text.match(/\b(jakkur|hebbal|manyata|yelahanka|hennur(?:\s*road)?|thanisandra|whitefield|sarjapur(?:\s*road)?|marathahalli|bellandur|koramangala|hsr(?:\s*layout)?|indiranagar|electronic city|jp nagar|jayanagar|banashankari|north bangalore|east bangalore|south bangalore|west bangalore|anywhere in bangalore)\b/i);
+    if (locMatch && locMatch[1]) {
+      this.state.preferredLocation = locMatch[1].replace(/\b\w/g, (c) => c.toUpperCase());
     }
 
     // Intent (Self-use vs Investment)
@@ -119,19 +129,19 @@ export class QualificationEngine {
 
     // Budget
     if (!this.state.budget && !isNegation) {
-      const budgetMatch = text.match(/(?:around|budget|under|upto|approx)?\s*([0-9.]+\s*(?:crore|cr|lakh|lakhs))/i);
+      const budgetMatch = text.match(/(?:around|budget|under|upto|approx)?\s*([0-9.]+\s*(?:crore|crores|cr|lakh|lakhs|lac|lacs))/i);
       if (budgetMatch) {
         this.state.budget = budgetMatch[1];
         this.state.isQualified = true;
       }
     }
 
-    // Follow-up / Visit scheduling (only if caller is not delaying or objecting)
+    // Follow-up / Visit scheduling (supports "5pm", "5:30 pm", "tomorrow 5pm", etc.)
     const isVisitDelay = /\b(before|not yet|don't want|dont want|can't|cant|cannot|more info|details first)\b/i.test(text);
-    if (!isVisitDelay && (text.includes('visit') || text.includes('tomorrow') || text.includes('saturday') || text.includes('sunday') || text.includes('weekend') || text.includes('am') || text.includes('pm'))) {
-      const timeMatch = text.match(/\b(tomorrow|saturday|sunday|weekend|morning|afternoon|evening|\d{1,2}\s*(?:am|pm))\b/gi);
+    if (!isVisitDelay && /\b(visit|tomorrow|today|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|morning|afternoon|evening|am|pm)\b/i.test(text)) {
+      const timeMatch = text.match(/\b(tomorrow|today|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|morning|afternoon|evening|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/gi);
       if (timeMatch) {
-        this.state.followUpTime = timeMatch.join(' ');
+        this.state.followUpTime = `${timeMatch.join(' ')} (IST)`;
       }
     }
 

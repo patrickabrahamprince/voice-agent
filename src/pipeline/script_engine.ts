@@ -143,7 +143,15 @@ export class ScriptEngine {
    * (e.g. "I want a 2BHK in Whitefield under 1Cr").
    */
   private extractInlineEntities(raw: string): number {
-    const lower = raw.toLowerCase();
+    // Normalize spaced STT transcriptions like "2 B H K" -> "2 BHK" and word-numbers before crore/lakh
+    const normalized = raw
+      .replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK')
+      .replace(/\bone\s+(cr|crore|crores|lakh|lakhs)\b/gi, '1 $1')
+      .replace(/\btwo\s+(cr|crore|crores|lakh|lakhs)\b/gi, '2 $1')
+      .replace(/\bthree\s+(cr|crore|crores|lakh|lakhs)\b/gi, '3 $1')
+      .replace(/\bfour\s+(cr|crore|crores|lakh|lakhs)\b/gi, '4 $1')
+      .replace(/\bfive\s+(cr|crore|crores|lakh|lakhs)\b/gi, '5 $1');
+    const lower = normalized.toLowerCase();
     let count = 0;
 
     if (!this.data.propertyType) {
@@ -160,7 +168,7 @@ export class ScriptEngine {
     }
 
     if (!this.data.bedrooms) {
-      const bhkMatch = raw.match(/\b(\d+\s*bhk|\d+\s*bed(?:room)?s?|studio)\b/i);
+      const bhkMatch = normalized.match(/\b(\d+\s*bhk|\d+\s*bed(?:room)?s?|studio)\b/i);
       if (bhkMatch && bhkMatch[1]) {
         this.data.bedrooms = bhkMatch[1].trim();
         count++;
@@ -168,7 +176,7 @@ export class ScriptEngine {
     }
 
     if (!this.data.sizeInMind) {
-      const sizeMatch = raw.match(/\b(\d+[\d,]*\s*(?:sq\s*ft|sqft|sft|square\s*feet|sq\s*yd|sqyd))\b/i);
+      const sizeMatch = normalized.match(/\b(\d+[\d,]*\s*(?:sq\s*ft|sqft|sft|square\s*feet|sq\s*yd|sqyd))\b/i);
       if (sizeMatch && sizeMatch[1]) {
         this.data.sizeInMind = sizeMatch[1].trim();
         count++;
@@ -186,7 +194,7 @@ export class ScriptEngine {
     }
 
     if (!this.data.budget) {
-      const budgetMatch = raw.match(/\b((?:under|below|around|upto|up to|between|within)?\s*\d+(?:\.\d+)?(?:\s*(?:to|-)\s*\d+(?:\.\d+)?)?\s*(?:cr|crore|crores|lakh|lakhs|lac|lacs|k))\b/i);
+      const budgetMatch = normalized.match(/\b((?:under|below|around|upto|up to|between|within)?\s*\d+(?:\.\d+)?(?:\s*(?:to|-)\s*\d+(?:\.\d+)?)?\s*(?:cr|crore|crores|lakh|lakhs|lac|lacs|k))\b/i);
       if (budgetMatch && budgetMatch[1]) {
         this.data.budget = budgetMatch[1].trim();
         count++;
@@ -194,8 +202,8 @@ export class ScriptEngine {
     }
 
     if (!this.data.preferredLocation) {
-      const locMatch = raw.match(/\b(?:in|at|around|near)\s+([a-zA-Z]+(?:\s+[a-zA-Z]+)?)(?=\s+(?:under|below|around|upto|up to|for|with|budget|\d|$))/i);
-      const knownLocs = lower.match(/\b(whitefield|hebbal|jakkur|yelahanka|devanahalli|sarjapur|marathahalli|bellandur|koramangala|hsr|indiranagar|electronic city|jp nagar|jayanagar|rajajinagar|malleshwaram|north bangalore|east bangalore|south bangalore|west bangalore|central bangalore|bangalore)\b/i);
+      const knownLocs = lower.match(/\b(hennur road|hennur|thanisandra|manyata|whitefield|hebbal|jakkur|yelahanka|devanahalli|sarjapur road|sarjapur|marathahalli|bellandur|koramangala|hsr layout|hsr|indiranagar|electronic city|jp nagar|jayanagar|rajajinagar|malleshwaram|banashankari|btm layout|btm|varthur|kanakapura road|kanakapura|bannerghatta road|bannerghatta|kengeri|north bangalore|east bangalore|south bangalore|west bangalore|central bangalore|bangalore)\b/i);
+      const locMatch = normalized.match(/\b(?:in|at|around|near)\s+([a-zA-Z]+(?:\s+[a-zA-Z]+)?)(?=\s+(?:under|below|around|upto|up to|for|with|budget|ready|\d)|$)/i);
       if (knownLocs && knownLocs[1]) {
         this.data.preferredLocation = knownLocs[1].trim();
         count++;
