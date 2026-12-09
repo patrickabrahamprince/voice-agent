@@ -93,7 +93,7 @@ class GoogleSheetsService {
     try {
       const response = await this.sheetsClient.spreadsheets.values.get({
         spreadsheetId: this.sheetId,
-        range: 'A1:K1',
+        range: 'A1:O1',
       });
 
       const rows = response.data.values;
@@ -101,7 +101,7 @@ class GoogleSheetsService {
         console.log('[GoogleSheets] Sheet is blank. Inserting header row...');
         await this.sheetsClient.spreadsheets.values.update({
           spreadsheetId: this.sheetId,
-          range: 'A1:K1',
+          range: 'A1:O1',
           valueInputOption: 'USER_ENTERED',
           requestBody: {
             values: [EXPECTED_HEADERS],
