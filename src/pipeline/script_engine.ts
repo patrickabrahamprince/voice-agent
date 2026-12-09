@@ -91,7 +91,7 @@ export function isOffScriptQuery(text: string): boolean {
   if (/\b(send (me )?(details|info|brochure|whatsapp|location)|share (on|via|in) whatsapp|whatsapp pe bhejo|detail bhejo|mail me|email me)\b/i.test(lower)) return true;
 
   // Location / price / origin questions
-  if (/\b(where is (it|the property|this)|location kya hai|kaha(n)? hai|how far|what is the price|price kya hai|cost kya hai)\b/i.test(lower)) return true;
+  if (/\b(where is (it|the property|this)|location kya hai|kaha(n)? hai|how far|what is the price|what's the price|tell me the price|price|pricing|cost|rate|how much|per sq\s*ft|per sqft|kitna|kya rate|price kya hai|cost kya hai)\b/i.test(lower)) return true;
   if (/\b(why are you calling|why did you call|how did you get my number|number kahan se mila)\b/i.test(lower)) return true;
 
   // Bot / AI questions
@@ -103,6 +103,7 @@ export function isOffScriptQuery(text: string): boolean {
 export class ScriptEngine {
   private currentStep: ScriptStep = ScriptStep.GREETING;
   private awaitingNameAfterNo: boolean = false;
+  private fragmentRetriesOnStep: number = 0;
   private data: QualificationData;
 
   constructor(clientName: string = 'Eric Dsouza') {
@@ -135,6 +136,114 @@ export class ScriptEngine {
 
   private isKnownName(): boolean {
     return !['there', 'valued buyer', 'caller', 'unknown', ''].includes((this.data.clientName || '').trim().toLowerCase());
+  }
+
+  /**
+   * Extracts multi-slot entities when caller provides several details in one sentence
+   * (e.g. "I want a 2BHK in Whitefield under 1Cr").
+   */
+  private extractInlineEntities(raw: string): number {
+    const lower = raw.toLowerCase();
+    let count = 0;
+
+    if (!this.data.propertyType) {
+      if (/\b(villa|villas)\b/i.test(lower)) {
+        this.data.propertyType = 'Villa';
+        count++;
+      } else if (/\b(plot|plots|land)\b/i.test(lower)) {
+        this.data.propertyType = 'Plot';
+        count++;
+      } else if (/\b(apartment|apartments|flat|flats|\d+\s*bhk)\b/i.test(lower)) {
+        this.data.propertyType = 'Apartment';
+        count++;
+      }
+    }
+
+    if (!this.data.bedrooms) {
+      const bhkMatch = raw.match(/\b(\d+\s*bhk|\d+\s*bed(?:room)?s?|studio)\b/i);
+      if (bhkMatch && bhkMatch[1]) {
+        this.data.bedrooms = bhkMatch[1].trim();
+        count++;
+      }
+    }
+
+    if (!this.data.sizeInMind) {
+      const sizeMatch = raw.match(/\b(\d+[\d,]*\s*(?:sq\s*ft|sqft|sft|square\s*feet|sq\s*yd|sqyd))\b/i);
+      if (sizeMatch && sizeMatch[1]) {
+        this.data.sizeInMind = sizeMatch[1].trim();
+        count++;
+      }
+    }
+
+    if (!this.data.purpose) {
+      if (/\b(self\s*use|to\s*live|living)\b/i.test(lower)) {
+        this.data.purpose = 'Self use';
+        count++;
+      } else if (/\b(investment|invest|rental)\b/i.test(lower)) {
+        this.data.purpose = 'Investment';
+        count++;
+      }
+    }
+
+    if (!this.data.budget) {
+      const budgetMatch = raw.match(/\b((?:under|below|around|upto|up to|between|within)?\s*\d+(?:\.\d+)?(?:\s*(?:to|-)\s*\d+(?:\.\d+)?)?\s*(?:cr|crore|crores|lakh|lakhs|lac|lacs|k))\b/i);
+      if (budgetMatch && budgetMatch[1]) {
+        this.data.budget = budgetMatch[1].trim();
+        count++;
+      }
+    }
+
+    if (!this.data.preferredLocation) {
+      const locMatch = raw.match(/\b(?:in|at|around|near)\s+([a-zA-Z]+(?:\s+[a-zA-Z]+)?)(?=\s+(?:under|below|around|upto|up to|for|with|budget|\d|$))/i);
+      const knownLocs = lower.match(/\b(whitefield|hebbal|jakkur|yelahanka|devanahalli|sarjapur|marathahalli|bellandur|koramangala|hsr|indiranagar|electronic city|jp nagar|jayanagar|rajajinagar|malleshwaram|north bangalore|east bangalore|south bangalore|west bangalore|central bangalore|bangalore)\b/i);
+      if (knownLocs && knownLocs[1]) {
+        this.data.preferredLocation = knownLocs[1].trim();
+        count++;
+      } else if (locMatch && locMatch[1] && !/^(apartment|flat|villa|plot|real estate|mind|size|investment)$/i.test(locMatch[1].trim())) {
+        this.data.preferredLocation = locMatch[1].trim();
+        count++;
+      }
+    }
+
+    if (!this.data.constructionStatus) {
+      if (/\bready\s*to\s*move(?:\s*in)?\b/i.test(lower)) {
+        this.data.constructionStatus = 'Ready to move in';
+        count++;
+      } else if (/\bunder\s*construction\b/i.test(lower)) {
+        this.data.constructionStatus = 'Under construction';
+        count++;
+      }
+    }
+
+    return count;
+  }
+
+  private getNextUnansweredStep(): ScriptStep {
+    if (!this.data.propertyType) return ScriptStep.Q1_PROPERTY_TYPE;
+    if (!this.data.bedrooms && !/plot|land/i.test(this.data.propertyType || '')) return ScriptStep.Q2_BEDROOMS;
+    if (!this.data.sizeInMind) return ScriptStep.Q3_SIZE;
+    if (!this.data.purpose) return ScriptStep.Q4_PURPOSE;
+    if (!this.data.budget) return ScriptStep.Q5_BUDGET;
+    if (!this.data.preferredLocation) return ScriptStep.Q6_LOCATION;
+    if (!this.data.constructionStatus) return ScriptStep.Q7_CONSTRUCTION_STATUS;
+    if (!this.data.bookingTimeline) return ScriptStep.Q8_BOOKING_TIMELINE;
+    if (!this.data.bestTimeToReach) return ScriptStep.BEST_TIME_TO_REACH;
+    return ScriptStep.COMPLETED;
+  }
+
+  private getQuestionPrompt(step: ScriptStep): string {
+    switch (step) {
+      case ScriptStep.Q1_PROPERTY_TYPE: return 'Are you looking for an apartment, plot or villas?';
+      case ScriptStep.Q2_BEDROOMS: return 'How many bedrooms are you looking for?';
+      case ScriptStep.Q3_SIZE: return 'Any particular size in mind?';
+      case ScriptStep.Q4_PURPOSE: return 'Is it for self use or investment?';
+      case ScriptStep.Q5_BUDGET: return 'May I know your budget?';
+      case ScriptStep.Q6_LOCATION: return 'Which location do you prefer?';
+      case ScriptStep.Q7_CONSTRUCTION_STATUS: return 'Are you looking for ready to move in or under construction?';
+      case ScriptStep.Q8_BOOKING_TIMELINE: return 'How soon are you looking to book?';
+      case ScriptStep.BEST_TIME_TO_REACH: return 'Thank you so much for the information. May I know what is the best time for us to reach you at?';
+      default: return 'Thank you! Have a wonderful day. Goodbye!';
+    }
   }
 
   public getStep(): ScriptStep {
@@ -201,8 +310,32 @@ export class ScriptEngine {
       };
     }
 
-    // 2. Repeat request detection
-    const isRepeat = /\b(repeat|say that again|say again|tell again|tell me again|speak again|what did you say|what did u say|what was that|what did you tell|what did you ask|pardon|pardon me|come again|didn't hear|didnt hear|did not hear|didn't catch|didnt catch|could you repeat|can you repeat|can u repeat|please repeat|repeat please|repeat that|repeat question|ask again|once more|one more time|sorry|what|excuse me|phir se bolo|dobara bolo|kya bola|dobara bataiye|phir se bataiye)\b/i.test(text);
+    // 1.5 Busy / Callback / WhatsApp deferral across ANY step (stop pushing questions and book callback!)
+    const isBusy = /\b(i am busy|i'm busy|im busy|busy right now|in a meeting|driving|call later|call me later|call back|call you back|talk later|not a good time|some other time|baad mein|abhi busy)\b/i.test(text);
+    if (isBusy && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
+      this.currentStep = ScriptStep.BEST_TIME_TO_REACH;
+      this.fragmentRetriesOnStep = 0;
+      return {
+        handled: true,
+        response: 'I completely understand, sorry for the interruption! When would be a convenient time for us to call you back?',
+        step: ScriptStep.BEST_TIME_TO_REACH,
+      };
+    }
+
+    const isWhatsAppOnly = /\b(send (me )?(on )?whatsapp|whatsapp (me|details)|just whatsapp|send details on whatsapp)\b/i.test(text);
+    if (isWhatsAppOnly && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
+      this.currentStep = ScriptStep.BEST_TIME_TO_REACH;
+      this.fragmentRetriesOnStep = 0;
+      return {
+        handled: true,
+        response: 'Certainly, I will have our team share the details on WhatsApp! What time works best for a quick follow-up call?',
+        step: ScriptStep.BEST_TIME_TO_REACH,
+      };
+    }
+
+    // 2. Repeat request detection (never match bare "what" inside "what's the price?")
+    const isRepeat = /\b(repeat|say that again|say again|tell again|tell me again|speak again|what did you say|what did u say|what was that|what did you tell|what did you ask|pardon|pardon me|come again|didn't hear|didnt hear|did not hear|didn't catch|didnt catch|could you repeat|can you repeat|can u repeat|please repeat|repeat please|repeat that|repeat question|ask again|once more|one more time|excuse me|phir se bolo|dobara bolo|kya bola|dobara bataiye|phir se bataiye)\b/i.test(text) ||
+                     /^(what|sorry|huh)\??$/i.test(text.trim());
     if (isRepeat) {
       return {
         handled: true,
@@ -211,16 +344,27 @@ export class ScriptEngine {
       };
     }
 
-    // 2.5 Reject isolated incomplete hesitation / filler fragments without advancing ANY step
+    // 2.5 Reject isolated incomplete hesitation / filler fragments without advancing infinitely
     const cleanedFragment = text.replace(/[^a-z0-9\s]/g, '').trim();
     const isFragmentOnly = /^(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|my|the|like|maybe|probably|actually|and|or|wait|hold on|one second|one sec|just a second|let me think|hmm|uh|um|umm|err|well|so)$/i.test(cleanedFragment);
     if (isFragmentOnly) {
+      this.fragmentRetriesOnStep++;
+      if (this.fragmentRetriesOnStep >= 2 && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
+        this.currentStep = ScriptStep.BEST_TIME_TO_REACH;
+        this.fragmentRetriesOnStep = 0;
+        return {
+          handled: true,
+          response: 'No problem at all! May I know what is the best time for our advisor to reach you at?',
+          step: ScriptStep.BEST_TIME_TO_REACH,
+        };
+      }
       return {
         handled: true,
         response: `Take your time! ${this.getRepeatPromptForCurrentStep()}`,
         step: this.currentStep,
       };
     }
+    this.fragmentRetriesOnStep = 0;
 
     // 3. Presence confirmation detection (caller just says "Yes", "I'm here", "Hello" without answering the question)
     const isPresenceOnly = /^(yes|yeah|yep|ha|haan|hanji|hello|hi|i am here|im here|listening|tell me|speak)$/i.test(text.replace(/[^a-z\s]/g, '').trim());
@@ -414,16 +558,31 @@ export class ScriptEngine {
 
     // Step 2 -> Step 3 (Q1 answered -> Q2 Bedrooms)
     if (this.currentStep === ScriptStep.Q1_PROPERTY_TYPE) {
-      const hasPropertyKeyword = /\b(apartment|apartments|flat|flats|villa|villas|plot|plots|land|house|row house|commercial|any|anything|either|both)\b/i.test(text);
+      // Price/project questions (e.g. "how much does a flat cost?") must go to off-script handler instead of saving as propertyType!
+      if (isOffScriptQuery(text)) {
+        return {
+          handled: false,
+          response: '',
+          step: this.currentStep,
+          currentQuestion: 'Are you looking for an apartment, plot or villas?',
+        };
+      }
+
+      // Check for multi-entity answers (e.g. "I want a 2BHK in Whitefield under 1Cr")
+      const extractedCount = this.extractInlineEntities(raw);
+      if (extractedCount >= 2 && this.data.propertyType) {
+        const nextStep = this.getNextUnansweredStep();
+        this.currentStep = nextStep;
+        return {
+          handled: true,
+          response: `Got it, noted! ${this.getQuestionPrompt(nextStep)}`,
+          step: nextStep,
+          shouldClose: nextStep === ScriptStep.COMPLETED,
+        };
+      }
+
+      const hasPropertyKeyword = /\b(apartment|apartments|flat|flats|villa|villas|plot|plots|land|house|row house|commercial|any|anything|either|both|\d+\s*bhk)\b/i.test(text);
       if (!hasPropertyKeyword) {
-        if (isOffScriptQuery(text)) {
-          return {
-            handled: false,
-            response: '',
-            step: this.currentStep,
-            currentQuestion: 'Are you looking for an apartment, plot or villas?',
-          };
-        }
         return {
           handled: true,
           response: 'Could you tell me if you are looking for an apartment, plot, or villa?',
@@ -472,6 +631,27 @@ export class ScriptEngine {
 
     // Step 3 -> Step 4 (Q2 answered -> Q3 Size)
     if (this.currentStep === ScriptStep.Q2_BEDROOMS) {
+      if (isOffScriptQuery(text)) {
+        return {
+          handled: false,
+          response: '',
+          step: this.currentStep,
+          currentQuestion: 'How many bedrooms are you looking for?',
+        };
+      }
+
+      const extractedCount = this.extractInlineEntities(raw);
+      if (extractedCount >= 2 && this.data.bedrooms) {
+        const nextStep = this.getNextUnansweredStep();
+        this.currentStep = nextStep;
+        return {
+          handled: true,
+          response: `Got it, noted! ${this.getQuestionPrompt(nextStep)}`,
+          step: nextStep,
+          shouldClose: nextStep === ScriptStep.COMPLETED,
+        };
+      }
+
       // If user repeated property type without giving bedrooms
       const isPropertyTypeOnly = /\b(villa|villas|apartment|apartments|flat|flats|plot|plots|land)\b/i.test(text) && !/\b(\d+\s*bhk|\d+\s*bed|one|two|three|four|five|1|2|3|4|5|studio)\b/i.test(text);
       if (isPropertyTypeOnly) {
