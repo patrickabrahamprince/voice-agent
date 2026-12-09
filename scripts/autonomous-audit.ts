@@ -12,7 +12,8 @@ interface AuditResult {
 
 const results: AuditResult[] = [];
 const BASE_URL = 'http://localhost:3001';
-const ADMIN_TOKEN = process.env.ADMIN_SECRET_TOKEN || 'mittal_palms_secret_2026';
+const ADMIN_TOKEN = process.env.ADMIN_SECRET_TOKEN;
+if (!ADMIN_TOKEN) throw new Error('ADMIN_SECRET_TOKEN environment variable is required.');
 
 async function logAudit(category: string, name: string, fn: () => Promise<string | void>) {
   const t0 = Date.now();
@@ -47,7 +48,7 @@ async function runAudit() {
     const res = await fetch(`${BASE_URL}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: process.env.ADMIN_PASSWORD || 'mittal@palms2026' }),
+      body: JSON.stringify({ username: process.env.ADMIN_USERNAME || 'admin', password: process.env.ADMIN_PASSWORD || '' }),
     });
     if (!res.ok) throw new Error(`Auth failed with status ${res.status}`);
     const data: any = await res.json();

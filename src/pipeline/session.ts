@@ -135,7 +135,7 @@ export class VoiceSession {
             '+91-9880012345';
         }
 
-        console.log(`[Session] Call started. StreamSid: ${this.streamSid}, Caller: ${this.callerNumber}`);
+        console.log(`[Session] Call started. StreamSid: ${this.streamSid}, callId: #${this.callId ?? 'pending'}`);
 
         // Dynamically resolve contact/lead name from Plivo parameters, Google Sheets, or SQLite
         let resolvedName: string | null = null;
@@ -149,7 +149,7 @@ export class VoiceSession {
           const memory = getCallerMemory(this.callerNumber);
           if (memory.existingLead?.callerName && !['Eric Dsouza', 'Eric'].includes(memory.existingLead.callerName) && isValidName(memory.existingLead.callerName)) {
             resolvedName = memory.existingLead.callerName;
-            console.log(`[Session] Found contact name "${resolvedName}" in SQLite memory for ${this.callerNumber}`);
+            console.log(`[Session] Found contact record in SQLite memory for callId #${this.callId ?? 'pending'}`);
           }
         }
 
@@ -159,7 +159,7 @@ export class VoiceSession {
             const sheetLead = await sheetsService.lookupLeadByPhone(this.callerNumber);
             if (sheetLead?.name && isValidName(sheetLead.name)) {
               resolvedName = sheetLead.name;
-              console.log(`[Session] Found contact name "${resolvedName}" in Google Sheets for ${this.callerNumber}`);
+              console.log(`[Session] Found contact record in Google Sheets for callId #${this.callId ?? 'pending'}`);
             }
           } catch (e: any) {
             console.warn('[Session] Google Sheet contact lookup notice:', e.message);
@@ -1330,7 +1330,7 @@ export class VoiceSession {
         try {
           qualifier.applyScriptData(this.scriptEngine.getData());
           await qualifier.syncLeadRecord(recordingUrl, fullTranscript);
-          console.log(`[Session] Lead record synchronized with Google Sheets / DB for ${this.callerNumber}`);
+          console.log(`[Session] Lead record synchronized with Google Sheets / DB for callId #${this.callId ?? 'N/A'}`);
         } catch (e: any) {
           console.warn('[Session] Post-call lead sync notice:', e.message);
         }

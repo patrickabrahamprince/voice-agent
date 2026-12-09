@@ -1339,7 +1339,6 @@
             <input type="checkbox" id="auth-remember" checked style="cursor:pointer; accent-color:var(--accent-blue);">
             <span>Remember login</span>
           </label>
-          <span style="font-family:var(--font-mono); font-size:10.5px; background:#F1F5F9; border:1px solid #E2E8F0; padding:3px 7px; border-radius:5px; color:var(--text-secondary); cursor:pointer;" onclick="fillDefaultCredentials()" title="Click to auto-fill default admin credentials">admin • mittal@palms2026</span>
         </div>
 
         <!-- Submit Button -->
@@ -2120,13 +2119,6 @@
       const userNameEl = document.getElementById('auth-username-display');
       if (userBadge) userBadge.style.display = 'inline-flex';
       if (userNameEl) userNameEl.innerText = username;
-    }
-
-    function fillDefaultCredentials() {
-      const u = document.getElementById('auth-username');
-      const p = document.getElementById('auth-password');
-      if (u) u.value = 'admin';
-      if (p) p.value = 'mittal@palms2026';
     }
 
     function togglePasswordVisibility() {

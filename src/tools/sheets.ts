@@ -146,7 +146,7 @@ class GoogleSheetsService {
 
     // 1. Always insert into local SQLite audit table
     const leadId = insertLead(leadRecord);
-    console.log(`[Database] Lead #${leadId} (${quality}) stored in SQLite for caller ${params.phone_number} -> Registered: ${leadEmail}`);
+    console.log(`[Database] Lead #${leadId} (${quality}) stored in SQLite for callId #${params.call_id ?? 'N/A'}`);
 
     let syncedToSheets = false;
 

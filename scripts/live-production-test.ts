@@ -22,7 +22,8 @@ interface SimulatorUtteranceResponse {
 
 async function runLiveTest() {
   const RENDER_BASE = 'https://mittal-palms-voice-agent.onrender.com';
-  const ADMIN_TOKEN = 'mittal_palms_secret_2026';
+  const ADMIN_TOKEN = process.env.ADMIN_SECRET_TOKEN;
+  if (!ADMIN_TOKEN) throw new Error('ADMIN_SECRET_TOKEN environment variable is required.');
 
   console.log('========================================================================');
   console.log('🚀 INITIATING LIVE PRODUCTION TEST ON RENDER (080 6434 8409)');

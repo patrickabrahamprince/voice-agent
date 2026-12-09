@@ -1,7 +1,8 @@
 import 'dotenv/config';
 
 const RENDER_BASE = 'https://mittal-palms-voice-agent.onrender.com';
-const ADMIN_TOKEN = 'mittal_palms_secret_2026';
+const ADMIN_TOKEN = process.env.ADMIN_SECRET_TOKEN;
+if (!ADMIN_TOKEN) throw new Error('ADMIN_SECRET_TOKEN environment variable is required.');
 
 async function checkDeployedVersion() {
   console.log('Querying Render simulator to verify deployed version...');
