@@ -3377,21 +3377,27 @@
           const liveInput = document.getElementById('live-caller-input');
           if (liveInput) liveInput.value = words;
 
-          updateVoiceStatusBar('listening', '🎙️ Hearing: "' + words + '"', 'Listening... auto-sends when you pause');
+          updateVoiceStatusBar('listening', '🎙️ Hearing: "' + words + '"', 'Listening... auto-sends when you finish');
+
+          // Hold longer when user pauses mid-phrase on prepositions/fillers like "between", "around", "looking for"
+          const endsWithContinuation = /\b(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|is|am|are|my|the|a|an|like|maybe|probably|actually|and|or|i|we|looking|want|need|prefer)$/i.test(words);
+          const silenceDelay = endsWithContinuation ? 1600 : 750;
 
           if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
           speechSilenceTimer = setTimeout(() => {
             dispatchRecordedUtterance();
-          }, 420);
+          }, silenceDelay);
         }
       };
 
       recognition.onspeechend = () => {
         if (currentUtteranceBuffer.trim() && !isDispatching && !isPriyaSpeaking) {
+          const buf = currentUtteranceBuffer.trim();
+          const endsWithContinuation = /\b(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|is|am|are|my|the|a|an|like|maybe|probably|actually|and|or|i|we|looking|want|need|prefer)$/i.test(buf);
           if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
           speechSilenceTimer = setTimeout(() => {
             dispatchRecordedUtterance();
-          }, 200);
+          }, endsWithContinuation ? 1100 : 380);
         }
       };
 

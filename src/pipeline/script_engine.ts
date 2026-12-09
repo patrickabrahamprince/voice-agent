@@ -211,6 +211,17 @@ export class ScriptEngine {
       };
     }
 
+    // 2.5 Reject isolated incomplete hesitation / filler fragments without advancing ANY step
+    const cleanedFragment = text.replace(/[^a-z0-9\s]/g, '').trim();
+    const isFragmentOnly = /^(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|my|the|like|maybe|probably|actually|and|or|wait|hold on|one second|one sec|just a second|let me think|hmm|uh|um|umm|err|well|so)$/i.test(cleanedFragment);
+    if (isFragmentOnly) {
+      return {
+        handled: true,
+        response: `Take your time! ${this.getRepeatPromptForCurrentStep()}`,
+        step: this.currentStep,
+      };
+    }
+
     // 3. Presence confirmation detection (caller just says "Yes", "I'm here", "Hello" without answering the question)
     const isPresenceOnly = /^(yes|yeah|yep|ha|haan|hanji|hello|hi|i am here|im here|listening|tell me|speak)$/i.test(text.replace(/[^a-z\s]/g, '').trim());
 
@@ -581,13 +592,20 @@ export class ScriptEngine {
 
     // Step 6 -> Step 7 (Q5 answered -> Q6 Location)
     if (this.currentStep === ScriptStep.Q5_BUDGET) {
-      const hasBudget = /\b(\d+|lakh|lakhs|cr|crore|crores|budget|k|thousand|million|flexible|depends|not decided|not sure|dont know|don't know|any|open)\b/i.test(text);
-      if (!hasBudget && isOffScriptQuery(text)) {
+      const hasBudget = /\b(\d+|lakh|lakhs|lac|lacs|cr|crore|crores|k|thousand|million|flexible|depends|not decided|not sure|dont know|don't know|any|open|whatever|anything)\b/i.test(text);
+      if (!hasBudget) {
+        if (isOffScriptQuery(text)) {
+          return {
+            handled: false,
+            response: '',
+            step: this.currentStep,
+            currentQuestion: 'May I know your budget?',
+          };
+        }
         return {
-          handled: false,
-          response: '',
+          handled: true,
+          response: 'Could you share your approximate budget range, such as in lakhs or crores?',
           step: this.currentStep,
-          currentQuestion: 'May I know your budget?',
         };
       }
 
