@@ -10,11 +10,8 @@ import { isNaturalSentenceBoundary } from './normalizer.js';
 export const activeQualifiers = new Map<string, QualificationEngine>();
 
 export function clearQualifier(key?: string): void {
-  if (key) {
-    activeQualifiers.delete(key);
-  } else {
-    activeQualifiers.clear();
-  }
+  if (!key) return;
+  activeQualifiers.delete(key);
 }
 
 export const NISHA_SYSTEM_PROMPT = `You are Nisha Prasad, a professional, polite, and articulate real estate executive calling Eric Dsouza.
@@ -22,7 +19,7 @@ You are on a live telephone call.
 
 CORE SCRIPT DIRECTIVE (STRICT: REMOVE ALL OTHER SCRIPTS):
 You must speak ONLY according to this exact qualification script.
-Do NOT mention Trishul Mittal Palms, Jakkur Lake, 1.25 Crore pricing, Dylan, clubhouse, OC, or any other project details.
+Do NOT mention any specific project name, price, builder, location, or amenities.
 This is a general real estate investment qualification call.
 
 SCRIPT CONVERSATION FLOW:

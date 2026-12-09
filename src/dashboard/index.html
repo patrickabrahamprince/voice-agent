@@ -2136,11 +2136,7 @@
     }
 
     async function checkAuthSession() {
-      let token = localStorage.getItem('voice_admin_token');
-      if (!token) {
-        token = 'mittal_palms_secret_2026';
-        localStorage.setItem('voice_admin_token', token);
-      }
+      let token = localStorage.getItem('voice_admin_token') || '';
       try {
         const res = await authFetch('/api/auth/check');
         if (res.ok) {
@@ -2278,7 +2274,7 @@
     let currentLiveStreamSid = null;
 
         function authFetch(url, options = {}) {
-      const token = localStorage.getItem('voice_admin_token') || 'mittal_palms_secret_2026';
+      const token = localStorage.getItem('voice_admin_token') || '';
       options.headers = {
         ...(options.headers || {}),
         'x-admin-token': token,
@@ -2292,7 +2288,7 @@
       }
 
       console.log('[LiveFeed SSE] Connecting to /api/live-feed...');
-      const sseToken = localStorage.getItem('voice_admin_token') || 'mittal_palms_secret_2026';
+      const sseToken = localStorage.getItem('voice_admin_token') || '';
       liveEventSource = new EventSource('/api/live-feed?token=' + encodeURIComponent(sseToken));
 
       liveEventSource.addEventListener('init', (e) => {
@@ -2707,7 +2703,7 @@
 
     function playCallAudio(url, btn) {
       if (!url) return;
-      const token = localStorage.getItem('voice_admin_token') || 'mittal_palms_secret_2026';
+      const token = localStorage.getItem('voice_admin_token') || '';
       const playUrl = url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token);
 
       if (currentRecordingAudio && currentRecordingBtn === btn) {
@@ -2764,7 +2760,7 @@
       }
       if (!url) return;
 
-      const token = localStorage.getItem('voice_admin_token') || 'mittal_palms_secret_2026';
+      const token = localStorage.getItem('voice_admin_token') || '';
       const cleanFilename = filename || 'call_recording.wav';
       const dlUrl = url + (url.includes('?') ? '&' : '?') + 'download=1&token=' + encodeURIComponent(token);
 
@@ -3556,7 +3552,7 @@
     async function initNeuralVoices() {
       const select = document.getElementById('voice-select');
       try {
-        const res = await fetch('/api/tts/voices');
+        const res = await authFetch('/api/tts/voices');
         if (res.ok) {
           const voices = await res.json();
           if (voices && voices.length > 0) {
@@ -3703,7 +3699,7 @@
       }
 
       try {
-        const res = await fetch('/api/tts/synthesize', {
+        const res = await authFetch('/api/tts/synthesize', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -3929,7 +3925,7 @@
 
     async function checkSarvamStatus() {
       try {
-        const res = await fetch('/api/sarvam/status');
+        const res = await authFetch('/api/sarvam/status');
         const data = await res.json();
         const text = document.getElementById('sarvam-status-text');
         if (text && data.status) text.innerText = data.status;

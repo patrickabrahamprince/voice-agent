@@ -282,6 +282,63 @@ class GoogleSheetsService {
     }
   }
 
+  async syncDndNumber(phoneNumber: string, reason: string = 'Caller requested DND / Opt-Out'): Promise<void> {
+    if (!this.sheetsClient || !this.sheetId) return;
+    try {
+      await this.ensureHeaders();
+      const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+      const row = [
+        timestamp,
+        String(phoneNumber || ''),
+        'DND Opt-Out',
+        'N/A',
+        'N/A',
+        'N/A',
+        'N/A',
+        'N/A',
+        'N/A',
+        'Bad Lead',
+        'DND',
+        reason,
+        'DND / Opt-Out',
+        '',
+        '',
+      ];
+      await this.sheetsClient.spreadsheets.values.append({
+        spreadsheetId: this.sheetId,
+        range: 'A:O',
+        valueInputOption: 'RAW',
+        requestBody: { values: [row] },
+      });
+    } catch (err: any) {
+      console.warn('[GoogleSheets] syncDndNumber warning:', err?.message || err);
+    }
+  }
+
+  async loadDndNumbers(): Promise<string[]> {
+    if (!this.sheetsClient || !this.sheetId) return [];
+    try {
+      const res = await this.sheetsClient.spreadsheets.values.get({
+        spreadsheetId: this.sheetId,
+        range: 'A2:O',
+      });
+      const rows = res.data.values || [];
+      const dndNumbers: string[] = [];
+      for (const row of rows) {
+        const status = (row[10] || '').toString().trim().toLowerCase();
+        if (status === 'dnd' || status === 'dnd / opt-out') {
+          const digits = (row[1] || '').toString().replace(/\D/g, '');
+          const suffix = digits.length >= 10 ? digits.slice(-10) : digits;
+          if (suffix) dndNumbers.push(suffix);
+        }
+      }
+      return dndNumbers;
+    } catch (err: any) {
+      console.warn('[GoogleSheets] loadDndNumbers warning:', err?.message || err);
+      return [];
+    }
+  }
+
   getSheetUrl(): string {
     return this.sheetId ? `https://docs.google.com/spreadsheets/d/${this.sheetId}` : '';
   }

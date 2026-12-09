@@ -54,6 +54,8 @@ export class VoiceSession {
   private scriptEngine: ScriptEngine = new ScriptEngine('Eric Dsouza');
   private qualifier: QualificationEngine | null = null;
   private recorder: CallAudioRecorder | null = null;
+  private transferTriggered: boolean = false;
+  private lastSheetsSyncAt: number = 0;
 
   private deepgramWs: WebSocket | null = null;
   private inboundMulawChunks: Buffer[] = [];
@@ -932,6 +934,11 @@ export class VoiceSession {
 
       // 2. Transfer to Human Advisor check (BEFORE script engine)
       if (isTransferIntent(cleanedText)) {
+        if (this.transferTriggered) {
+          console.log('[Session] Transfer already triggered for this call, ignoring duplicate.');
+          return '';
+        }
+        this.transferTriggered = true;
         console.log(`[Session] Transfer intent detected: "${cleanedText}". Initiating carrier transfer...`);
         const handoffLine = "Certainly, connecting you to our advisor right now.";
         this.conversationHistory.push({ role: 'user', content: cleanedText });
@@ -1001,6 +1008,15 @@ export class VoiceSession {
               `In-progress qualification call (${this.scriptEngine.getData().propertyType || 'Real Estate'})`
             );
           } catch {}
+        }
+
+        // Throttled Google Sheets sync (max 1 write per 5s per streamSid)
+        const nowMs = Date.now();
+        if (nowMs - this.lastSheetsSyncAt >= 5000) {
+          this.lastSheetsSyncAt = nowMs;
+          qualifier.syncLeadRecord(undefined, this.fullTranscriptLines.join('\n')).catch((err: any) => {
+            console.warn('[Session] Incremental Sheets sync warning (continuing on SQLite):', err?.message || err);
+          });
         }
 
         if (scriptResult.shouldClose) {
@@ -1084,6 +1100,11 @@ export class VoiceSession {
         }
 
         if (isTransfer) {
+          if (this.transferTriggered) {
+            console.log('[Session] Transfer already triggered for this call, ignoring duplicate.');
+            return cleanResponse;
+          }
+          this.transferTriggered = true;
           console.log(`[Session] LLM response triggered [TRANSFER_TO_HUMAN]. Initiating carrier transfer to Dylan...`);
           const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 300);
           setTimeout(async () => {
@@ -1099,7 +1120,7 @@ export class VoiceSession {
         }
 
         // Broadcast dynamic lead updates extracted so far from QualificationEngine
-        const qualifierKey = `${this.callId ?? 'sim'}:${this.callerNumber}`;
+        const qualifierKey = this.streamSid || `${this.callId ?? 'sim'}:${this.callerNumber}`;
         const qualifier = activeQualifiers.get(qualifierKey);
         if (qualifier) {
           const state = qualifier.getState();
@@ -1315,6 +1336,7 @@ export class VoiceSession {
         }
       }
     } finally {
+      this.transferTriggered = false;
       activeQualifiers.delete(qualifierKey);
     }
 

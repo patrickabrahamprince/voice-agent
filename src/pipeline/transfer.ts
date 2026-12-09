@@ -31,8 +31,8 @@ export function isTransferIntent(text: string): boolean {
 
   return (
     lower.includes('[transfer_to_human]') ||
-    /^(transfer|transfer please|transfer call)$/i.test(lower) ||
-    /\b(talk to (a |the )?(human|real human|person|real person|manager|advisor|agent|representative|executive|dylan)|speak (to|with) (a |the )?(human|real human|person|real person|manager|advisor|agent|representative|executive|dylan)|connect me (to|with) (a |the )?(human|person|manager|advisor|agent|representative|executive|dylan)|transfer (the call|this call|me|call|please|to human|to person|to manager|to advisor|to dylan)|put me through to (a |the )?(human|advisor|executive|manager|dylan)|human se baat|executive se baat|manager se baat|advisor se baat|dylan se baat)\b/i.test(lower)
+    /^(transfer|transfer please|transfer call|human please)$/i.test(lower) ||
+    /\b(talk to (a |the )?(human|real human|person|real person|someone senior|manager|advisor|agent|representative|executive|dylan)|speak (to|with) (a |the )?(human|real human|person|real person|someone senior|manager|advisor|agent|representative|executive|dylan)|connect (me )?(to|with) (a |the )?(human|person|manager|advisor|agent|representative|executive|dylan)|transfer (the call|this call|me|call|please|to human|to person|to manager|to advisor|to dylan)|put me through to (a |the )?(human|advisor|executive|manager|dylan)|give me (a )?human|don't want to talk to ai|dont want to talk to ai|stop ai|call me from human number|human se baat|executive se baat|manager se baat|advisor se baat|dylan se baat)\b/i.test(lower)
   );
 }
 

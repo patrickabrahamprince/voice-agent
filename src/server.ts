@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import fastifyFormbody from '@fastify/formbody';
 import { WebSocket } from 'ws';
 import { VoiceSession } from './pipeline/session.js';
-import { getCalls, getCallById, getLeads, getLeadStats, exportLeadsToCsv, getRecentLearnings, getCallerMemory, deleteAllCalls, deleteAllLeads, deleteAllData, updateCallHangup, updateCallRecordingByUuid, createCall, updateCall, isNumberDnd } from './tools/db.js';
+import { getCalls, getCallById, getLeads, getLeadStats, exportLeadsToCsv, getRecentLearnings, getCallerMemory, deleteAllCalls, deleteAllLeads, deleteAllData, updateCallHangup, updateCallRecordingByUuid, createCall, updateCall, isNumberDnd, hydrateDndFromSheets } from './tools/db.js';
 import { sheetsService } from './tools/sheets.js';
 import { AVAILABLE_FEMALE_VOICES, synthesizeNeuralSpeech, prewarmTtsCache } from './pipeline/tts.js';
 import { clearQualifier, llmPipeline } from './pipeline/llm.js';
@@ -45,8 +45,14 @@ await app.register(fastifyWebsocket);
 await app.register(fastifyFormbody);
 
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'mittal@palms2026';
-const ADMIN_SECRET_TOKEN = process.env.ADMIN_SECRET_TOKEN || 'mittal_palms_secret_2026';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+if (process.env.NODE_ENV === 'production' && !ADMIN_PASSWORD) {
+  throw new Error('FATAL: ADMIN_PASSWORD environment variable is required in production.');
+}
+const ADMIN_SECRET_TOKEN = process.env.ADMIN_SECRET_TOKEN || '';
+if (process.env.NODE_ENV === 'production' && !ADMIN_SECRET_TOKEN) {
+  throw new Error('FATAL: ADMIN_SECRET_TOKEN environment variable is required in production.');
+}
 
 function parseCookies(cookieHeader?: string): Record<string, string> {
   const list: Record<string, string> = {};
@@ -96,21 +102,17 @@ app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) =>
   const url = request.raw.url || '';
   const origin = (request.headers.origin || request.headers.referer || '') as string;
 
-  // 1. Allow carrier webhooks, health checks, media stream, audio assets, live feed stream, proposal, and UI/auth routes unconditionally
+  // 1. Allow carrier webhooks, health checks, media stream, audio assets, proposal, and UI/auth routes unconditionally
   if (
     url.startsWith('/incoming-call') ||
     url.startsWith('/hangup') ||
     url.startsWith('/health') ||
     url.startsWith('/media-stream') ||
     url.startsWith('/audio/') ||
-    url.startsWith('/api/live-feed') ||
-    url.startsWith('/api/tts/') ||
-    url.startsWith('/api/sarvam/status') ||
     url.startsWith('/proposal.pdf') ||
     url.startsWith('/transfer-to-human') ||
     url.startsWith('/transfer-fallback') ||
     url.startsWith('/api/auth/') ||
-    (url.startsWith('/api/calls/') && url.includes('/audio')) ||
     url === '/' ||
     url.startsWith('/?') ||
     url === '/admin' ||
@@ -124,7 +126,7 @@ app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) =>
   // 2. Admin / API authentication — protect data routes (/api/* and /admin/* data exports)
   if (url.startsWith('/api/') || url.startsWith('/admin/')) {
     const token = extractAuthToken(request);
-    if (!token || token !== ADMIN_SECRET_TOKEN) {
+    if (!ADMIN_SECRET_TOKEN || !token || token !== ADMIN_SECRET_TOKEN) {
       reply.code(401);
       return reply.send({ error: 'Unauthorized: Valid username & password login required.' });
     }
@@ -160,7 +162,10 @@ app.post('/api/auth/login', async (request: FastifyRequest<{ Body: { username?: 
     return reply.code(400).send({ success: false, error: 'Username and password are required.' });
   }
 
-  if (username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
+  if (ADMIN_PASSWORD && username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
+    if (!ADMIN_SECRET_TOKEN) {
+      return reply.code(500).send({ success: false, error: 'Server ADMIN_SECRET_TOKEN is not configured.' });
+    }
     reply.header('Set-Cookie', `admin_token=${ADMIN_SECRET_TOKEN}; Path=/; SameSite=Lax; Max-Age=2592000`);
     return reply.send({
       success: true,
@@ -178,7 +183,7 @@ app.post('/api/auth/login', async (request: FastifyRequest<{ Body: { username?: 
  */
 app.get('/api/auth/check', async (request: FastifyRequest, reply) => {
   const token = extractAuthToken(request);
-  if (token && token === ADMIN_SECRET_TOKEN) {
+  if (ADMIN_SECRET_TOKEN && token && token === ADMIN_SECRET_TOKEN) {
     return reply.send({ authenticated: true, username: ADMIN_USERNAME });
   }
   return reply.code(401).send({ authenticated: false, error: 'Not authenticated.' });
@@ -511,7 +516,12 @@ app.get('/media-stream', { websocket: true }, (socket: WebSocket, req: FastifyRe
 app.all('/transfer-to-human', async (request: FastifyRequest, reply: FastifyReply) => {
   const query = (request.query || {}) as any;
   const body = (request.body || {}) as any;
-  const targetPhone = query.target || body.target || process.env.HUMAN_ADVISOR_PHONE || '+919738397933';
+  const explicitTarget = query.target ?? body.target;
+  if (explicitTarget !== undefined && !/^\+?[0-9]{10,15}$/.test(String(explicitTarget).trim())) {
+    return reply.code(400).send({ error: 'Invalid target phone number.' });
+  }
+  const rawTarget = String(explicitTarget || process.env.HUMAN_ADVISOR_PHONE || '+919738397933').trim();
+  const targetPhone = /^\+?[0-9]{10,15}$/.test(rawTarget) ? rawTarget : (process.env.HUMAN_ADVISOR_PHONE || '+919738397933');
   const publicDomain = process.env.PUBLIC_DOMAIN || process.env.RENDER_EXTERNAL_HOSTNAME || 'mittal-palms-voice-agent.onrender.com';
 
   app.log.info({ targetPhone }, '[Telephony] Generating Plivo transfer XML to human agent');
@@ -1312,8 +1322,9 @@ async function startServer() {
     }
     console.log(`======================================================\n`);
 
-    // Pre-warm top 25 real estate phrases in background
+    // Pre-warm top 25 real estate phrases in background & hydrate DND list from Sheets
     prewarmTtsCache().catch((err) => console.warn('[TTS] Cache prewarming notice:', err.message));
+    hydrateDndFromSheets().catch((err) => console.warn('[DB] DND boot hydration notice:', err.message));
 
     // Keep Render web service warm (Render free tier spins down after 15m inactivity, causing busy tones on incoming calls)
     const keepAliveHost = process.env.RENDER_EXTERNAL_HOSTNAME || (process.env.PUBLIC_DOMAIN && !process.env.PUBLIC_DOMAIN.includes('localhost') ? process.env.PUBLIC_DOMAIN : 'mittal-palms-voice-agent.onrender.com');

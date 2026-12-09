@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
+import { sheetsService } from './sheets.js';
 
 export interface CallRecord {
   id: number;
@@ -620,6 +621,37 @@ export function markNumberDnd(phoneNumber: string, reason: string = 'Caller requ
     } catch (err: any) {
       console.warn('[DB] markNumberDnd warning:', err.message);
     }
+  }
+  sheetsService.syncDndNumber(phoneNumber, reason).catch((err: any) => {
+    console.warn('[DB] DND Sheets sync warning:', err?.message || err);
+  });
+}
+
+export async function hydrateDndFromSheets(): Promise<number> {
+  try {
+    const numbers = await sheetsService.loadDndNumbers();
+    let count = 0;
+    for (const suffix of numbers) {
+      if (!suffix) continue;
+      memDndSet.add(suffix);
+      if (sqliteDb) {
+        try {
+          sqliteDb.prepare(`
+            INSERT INTO dnd_blocklist (phone_number, reason)
+            VALUES (?, ?)
+            ON CONFLICT(phone_number) DO NOTHING
+          `).run(suffix, 'Hydrated from Google Sheets');
+        } catch {}
+      }
+      count++;
+    }
+    if (count > 0) {
+      console.log(`[DB] Hydrated ${count} DND number(s) from Google Sheets`);
+    }
+    return count;
+  } catch (err: any) {
+    console.warn('[DB] hydrateDndFromSheets warning (keeping SQLite list):', err?.message || err);
+    return 0;
   }
 }
 

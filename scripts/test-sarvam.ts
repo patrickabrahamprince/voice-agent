@@ -1,7 +1,10 @@
 import 'dotenv/config';
 
 async function testSarvam() {
-  const sarvamKey = process.env.SARVAM_API_KEY || 'sk_xfksrfbc_xi1Vadmo7UhdzQWmVlttfw06';
+  const sarvamKey = process.env.SARVAM_API_KEY;
+  if (!sarvamKey) {
+    throw new Error('SARVAM_API_KEY environment variable is required.');
+  }
   console.log('Using Key:', sarvamKey.slice(0, 8) + '...');
 
   const payloads = [

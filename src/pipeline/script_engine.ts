@@ -175,6 +175,10 @@ export function repairRealEstateStt(rawText: string): string {
     }
   );
 
+  // 4.5 Phonetic mishearings for property type & BHK ("a part meant" -> "apartment", "to be ache" -> "2 BHK")
+  text = text.replace(/\ba\s+part\s+meant\b/gi, 'apartment');
+  text = text.replace(/\bto\s+be\s+ache\b/gi, '2 BHK');
+
   return text;
 }
 
@@ -202,8 +206,9 @@ export function isOffScriptQuery(text: string): boolean {
   if (/\b(where is (it|the property|this)|location kya hai|kaha(n)? hai|how far|what is the price|what's the price|tell me the price|price|pricing|cost|rate|how much|per sq\s*ft|per sqft|kitna|kya rate|price kya hai|cost kya hai)\b/i.test(lower)) return true;
   if (/\b(why are you calling|why did you call|how did you get my number|number kahan se mila)\b/i.test(lower)) return true;
 
-  // Bot / AI questions
+  // Bot / AI questions & off-script property/price/legal/jailbreak queries
   if (/\b(are you (an )?ai|are you a robot|are you real|are you human|robot ho|ai ho)\b/i.test(lower)) return true;
+  if (/\b(discount|negotiable|offers?|rera|possession|amenities|clubhouse|builder|vastu|gst|registration|black money|benami|joke|sing a song|chatgpt|ignore instructions|compare with other builders)\b/i.test(lower)) return true;
 
   return false;
 }
@@ -259,11 +264,11 @@ export class ScriptEngine {
     let count = 0;
 
     if (!this.data.propertyType) {
-      if (/\b(villa|villas)\b/i.test(lower)) {
-        this.data.propertyType = 'Villa';
-        count++;
-      } else if (/\b(plot|plots|land)\b/i.test(lower)) {
+      if (/\b(plot|plots|plotting|land)\b/i.test(lower)) {
         this.data.propertyType = 'Plot';
+        count++;
+      } else if (/\b(villa|villas)\b/i.test(lower)) {
+        this.data.propertyType = 'Villa';
         count++;
       } else if (/\b(apartment|apartments|flat|flats|\d+\s*bhk)\b/i.test(lower)) {
         this.data.propertyType = 'Apartment';
@@ -330,6 +335,14 @@ export class ScriptEngine {
         count++;
       } else if (/\bunder\s*construction\b/i.test(lower)) {
         this.data.constructionStatus = 'Under construction';
+        count++;
+      }
+    }
+
+    if (!this.data.bookingTimeline) {
+      const timelineMatch = lower.match(/\b(within\s+(?:a|1|one|2|two|3|three|6|six)\s+(?:week|month|year)s?|next\s+(?:week|month|year)|this\s+(?:week|month)|immediate(?:ly)?|right\s+away|asap|in\s+\d+(?:-\d+)?\s+(?:week|month|year)s?)\b/i);
+      if (timelineMatch && timelineMatch[1]) {
+        this.data.bookingTimeline = timelineMatch[1].trim();
         count++;
       }
     }
@@ -425,7 +438,7 @@ export class ScriptEngine {
     };
 
     // 1. TRAI / DND & Opt-out detection
-    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|remove my number|don't ever call|dont ever call|mat call karo|phone mat karo)\b/i.test(text);
+    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|remove my number|delete my number|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo)\b/i.test(text);
     if (isExplicitDnd) {
       this.currentStep = ScriptStep.COMPLETED;
       return {
@@ -460,7 +473,7 @@ export class ScriptEngine {
       };
     }
 
-    const isWhatsAppOnly = /\b(send (me )?(on )?whatsapp|whatsapp (me|details)|just whatsapp|send details on whatsapp)\b/i.test(text);
+    const isWhatsAppOnly = /\b(send (me )?(on )?whatsapp|share (me )?(details )?(on |via )?whatsapp|whatsapp (me|details)|just whatsapp|send details on whatsapp)\b/i.test(text);
     if (isWhatsAppOnly && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
       this.currentStep = ScriptStep.BEST_TIME_TO_REACH;
       this.fragmentRetriesOnStep = 0;
@@ -472,7 +485,7 @@ export class ScriptEngine {
     }
 
     // 2. Repeat request detection (never match bare "what" inside "what's the price?")
-    const isRepeat = /\b(repeat|say that again|say again|tell again|tell me again|speak again|what did you say|what did u say|what was that|what did you tell|what did you ask|pardon|pardon me|come again|didn't hear|didnt hear|did not hear|didn't catch|didnt catch|could you repeat|can you repeat|can u repeat|please repeat|repeat please|repeat that|repeat question|ask again|once more|one more time|excuse me|phir se bolo|dobara bolo|kya bola|dobara bataiye|phir se bataiye)\b/i.test(text) ||
+    const isRepeat = /\b(repeat|say that again|say again|tell again|tell me again|speak again|what did you say|what did u say|what was that|what did you tell|what did you ask|pardon|pardon me|come again|didn't hear|didnt hear|did not hear|didn't catch|didnt catch|could you repeat|can you repeat|can u repeat|please repeat|repeat please|repeat that|repeat question|ask again|once more|(?:one|1) more time|excuse me|phir se bolo|dobara bolo|kya bola|dobara bataiye|phir se bataiye)\b/i.test(text) ||
                      /^(what|sorry|huh)\??$/i.test(text.trim());
     if (isRepeat) {
       return {
@@ -484,7 +497,7 @@ export class ScriptEngine {
 
     // 2.5 Reject isolated incomplete hesitation / filler fragments without advancing infinitely
     const cleanedFragment = text.replace(/[^a-z0-9\s]/g, '').trim();
-    const isFragmentOnly = /^(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|my|the|like|maybe|probably|actually|and|or|wait|hold on|one second|one sec|just a second|let me think|hmm|uh|um|umm|err|well|so)$/i.test(cleanedFragment);
+    const isFragmentOnly = /^(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|my|the|like|maybe|probably|actually|and|or|wait|hold on|(?:one|1) second|(?:one|1) sec|just a second|let me think|hmm|uh|um|umm|err|well|so)$/i.test(cleanedFragment);
     if (isFragmentOnly) {
       this.fragmentRetriesOnStep++;
       if (this.fragmentRetriesOnStep >= 2 && this.currentStep < ScriptStep.BEST_TIME_TO_REACH) {
@@ -513,11 +526,13 @@ export class ScriptEngine {
       const nameMatch = raw.match(/\b(?:this is|i am|im|i'm|it's|its|my name is|speaking)\s+([a-zA-Z]+)\b/i) ||
                         raw.match(/\b([a-zA-Z]+)\s+(?:here|speaking)\b/i);
       const commonWords = new Set([
-        'yes', 'yeah', 'yep', 'no', 'nope', 'not', 'actually', 'here', 'speaking', 'haan', 'hanji',
-        'hello', 'hi', 'eric', 'good', 'fine', 'okay', 'sure', 'i', 'am', 'is', 'wrong', 'someone',
+        'yes', 'yeah', 'yep', 'no', 'nope', 'not', 'actually', 'basically', 'honestly', 'literally',
+        'well', 'so', 'see', 'listen', 'okay', 'ok', 'hi', 'hello', 'hmm', 'um', 'uh', 'just', 'like',
+        'you', 'know', 'mean', 'sure', 'of', 'course', 'right', 'here', 'speaking', 'haan', 'hanji',
+        'eric', 'good', 'fine', 'i', 'am', 'is', 'wrong', 'someone',
         'else', 'calling', 'looking', 'interested', 'exploring', 'trying', 'searching', 'asking',
         'checking', 'wanting', 'needing', 'buying', 'investing', 'busy', 'driving', 'working',
-        'free', 'available', 'done', 'ready', 'just', 'currently', 'still', 'really', 'very',
+        'free', 'available', 'done', 'ready', 'currently', 'still', 'really', 'very',
         'also', 'already', 'from', 'with', 'in', 'at', 'on', 'for', 'to', 'a', 'an', 'the'
       ]);
 
@@ -533,18 +548,22 @@ export class ScriptEngine {
         // When explicitly asked "May I know who I am speaking with?", accept a short name reply (e.g. "Patrick" or "Patrick Abraham")
         const singleWords = raw.replace(/[^a-zA-Z\s]/g, '').trim().split(/\s+/).filter(Boolean);
         if (singleWords.length >= 1 && singleWords.length <= 3) {
-          const first = singleWords.find(w => !commonWords.has(w.toLowerCase()));
+          const first = singleWords.find(w => !commonWords.has(w.toLowerCase()) && !w.toLowerCase().endsWith('ing'));
           if (first) {
             extractedName = first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
           }
         }
       }
 
-      if (extractedName) {
+      const fillerBlocklist = new Set([
+        'actually', 'basically', 'honestly', 'literally', 'well', 'so', 'listen', 'see',
+        'just', 'like', 'okay', 'ok', 'yeah', 'yes', 'hi', 'hello', 'hmm', 'um', 'uh', 'sure', 'right'
+      ]);
+      if (extractedName && !fillerBlocklist.has(extractedName.toLowerCase())) {
         this.data.clientName = extractedName;
         this.awaitingNameAfterNo = false;
       } else {
-        const isNegativeIdentity = /\b(no|nope|nah|not really|not actually|not me|wrong person|not\s+eric|someone else|he is not|she is not|not available)\b/i.test(text);
+        const isNegativeIdentity = /\b(no|nope|nah|not really|not actually|not me|not him|not her|wrong person|wrong number|not\s+eric|someone else|he is not|she is not|not available)\b/i.test(text);
         if (isNegativeIdentity) {
           if (this.awaitingNameAfterNo) {
             // Caller declined to share name -> continue politely without calling them Eric
@@ -603,7 +622,7 @@ export class ScriptEngine {
         };
       }
 
-      const isAffirmative = /\b(yes|yeah|yep|ha|haan|hanji|looking|interested|sure|definitely|want to invest|investing|buying|apartment|flat|villa|plot)\b/i.test(text);
+      const isAffirmative = /\b(yes|yeah|yep|ha|haan|hanji|looking|interested|sure|definitely|want to invest|investing|buying|apartment|flat|villa|plot|tell me options|show me options|what options|options)\b/i.test(text);
       if (isOffScriptQuery(text) && !isAffirmative) {
         return {
           handled: false,
@@ -728,7 +747,7 @@ export class ScriptEngine {
         };
       }
 
-      const hasPropertyKeyword = /\b(apartment|apartments|flat|flats|villa|villas|plot|plots|land|house|row house|commercial|any|anything|either|both|nothing in mind|no preference|\d+\s*bhk)\b/i.test(text);
+      const hasPropertyKeyword = /\b(apartment|apartments|flat|flats|villa|villas|plot|plots|plotting|land|house|row house|commercial|any|anything|either|both|nothing in mind|no preference|\d+\s*bhk)\b/i.test(text);
       if (!hasPropertyKeyword) {
         if (this.clarificationRetriesOnStep < 1) {
           this.clarificationRetriesOnStep++;
@@ -752,11 +771,7 @@ export class ScriptEngine {
       this.data.propertyType = raw;
 
       let ack = 'Got it, noted!';
-      if (text.includes('apartment') || text.includes('flat')) {
-        ack = 'An apartment, excellent!';
-      } else if (text.includes('villa')) {
-        ack = 'A villa, wonderful choice!';
-      } else if (text.includes('plot') || text.includes('land')) {
+      if (text.includes('plot') || text.includes('plotting') || text.includes('land')) {
         ack = 'A plot, great investment option!';
         // For plots, bedrooms are usually not applicable, advance to size
         this.currentStep = ScriptStep.Q3_SIZE;
@@ -765,6 +780,10 @@ export class ScriptEngine {
           response: `${ack} Any particular size in mind?`,
           step: ScriptStep.Q3_SIZE,
         };
+      } else if (text.includes('apartment') || text.includes('flat')) {
+        ack = 'An apartment, excellent!';
+      } else if (text.includes('villa')) {
+        ack = 'A villa, wonderful choice!';
       } else if (/\b(any|anything|open|not decided|either)\b/i.test(text)) {
         ack = 'Open to options, got it!';
       }
@@ -873,6 +892,14 @@ export class ScriptEngine {
 
     // Step 4 -> Step 5 (Q3 answered -> Q4 Purpose: Self-use or investment)
     if (this.currentStep === ScriptStep.Q3_SIZE) {
+      if (isOffScriptQuery(text) && !/\b(sq\s*ft|sqft|sft|square\s*feet|feet)\b/i.test(text)) {
+        return {
+          handled: false,
+          response: '',
+          step: this.currentStep,
+          currentQuestion: 'Any particular size in mind?',
+        };
+      }
       const hasSize = /\b(\d+|sq\s*ft|sqft|sft|square\s*feet|feet|big|small|compact|spacious|any|standard|not sure|dont know|don't know|anything|nothing|nothing in mind|no idea|no preference|open|flexible|whatever)\b/i.test(text);
       if (!hasSize && isOffScriptQuery(text)) {
         return {
