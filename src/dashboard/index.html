@@ -1719,7 +1719,7 @@
               <span id="voice-sub-label" style="color: var(--text-muted); font-size: 11.5px;">(Ready to call)</span>
             </div>
             <div style="font-size: 11.5px; color: var(--text-muted);">
-              Sub-50ms Barge-In • Sarvam Bulbul Ishita
+              Sequential Turn-Taking • Sarvam Bulbul Ishita
             </div>
           </div>
 
@@ -2995,9 +2995,15 @@
     async function sendLiveUtterance() {
       const input = document.getElementById('live-caller-input');
       const text = input ? input.value.trim() : '';
-      if (!text) return;
+      if (!text || isDispatching) return;
       input.value = '';
-      stopCurrentSpeech();
+      clearSpeakingSafetyTimer();
+      if (activeAudio) {
+        try { activeAudio.onended = null; activeAudio.pause(); } catch (e) {}
+        activeAudio = null;
+      }
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+      isPriyaSpeaking = false;
 
       const sid = activeStreamSid || currentLiveStreamSid;
       if (!sid) {
@@ -3255,7 +3261,17 @@
     let isPriyaSpeaking = false;
     let isDispatching = false;
     let speechSilenceTimer = null;
+    let speakingSafetyTimer = null;
     let currentUtteranceBuffer = '';
+    let lastDispatchedText = '';
+    let lastDispatchedAt = 0;
+
+    function clearSpeakingSafetyTimer() {
+      if (speakingSafetyTimer) {
+        clearTimeout(speakingSafetyTimer);
+        speakingSafetyTimer = null;
+      }
+    }
 
     // Update Visual Conversational Audio Status Bar
     function updateVoiceStatusBar(state, title, subtitle) {
@@ -3282,7 +3298,7 @@
           micLabel.innerText = 'Listening...';
           micLabel.style.color = '#F43F5E';
         } else if (state === 'speaking') {
-          micLabel.innerText = 'Priya Speaking';
+          micLabel.innerText = 'Nisha Speaking';
           micLabel.style.color = '#7C3AED';
         } else if (state === 'thinking') {
           micLabel.innerText = 'Thinking...';
@@ -3350,8 +3366,8 @@
 
         const words = (final || interim).trim();
         if (words) {
-          // Strictly ignore any audio while Nisha is speaking — no interruption, no jumping ahead!
-          if (isPriyaSpeaking) {
+          // Strictly ignore any audio while Nisha is speaking or while a turn is being dispatched
+          if (isPriyaSpeaking || isDispatching) {
             return;
           }
 
@@ -3473,7 +3489,7 @@
         speechSilenceTimer = null;
       }
 
-      if (isPriyaSpeaking) {
+      if (isPriyaSpeaking || isDispatching) {
         currentUtteranceBuffer = '';
         return;
       }
@@ -3486,14 +3502,18 @@
       const sid = activeStreamSid || currentLiveStreamSid;
       if (!text || !sid) return;
 
-      // If an existing utterance is dispatching, abort it so the new interruption turn takes priority!
-      if (isDispatching && activeUtteranceController) {
-        try { activeUtteranceController.abort(); } catch (e) {}
-        activeUtteranceController = null;
-        isDispatching = false;
+      // Client-side duplicate guard: never send identical utterance twice within 3 seconds
+      const norm = text.toLowerCase().replace(/[^a-z0-9]/g, ' ').trim();
+      const now = Date.now();
+      if (norm && norm === lastDispatchedText && now - lastDispatchedAt < 3000) {
+        return;
       }
+      lastDispatchedText = norm;
+      lastDispatchedAt = now;
 
+      // Immediately lock out and pause mic BEFORE fetch so Chrome doesn't emit a duplicate final result
       isDispatching = true;
+      pauseMicrophone();
       if (input) input.value = '';
       if (liveInput) liveInput.value = '';
 
@@ -3593,6 +3613,7 @@
     }
 
     function fallbackToSpeechSynthesis(text, previewBtnText) {
+      clearSpeakingSafetyTimer();
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         const utt = new SpeechSynthesisUtterance(text);
@@ -3600,20 +3621,30 @@
         if (inVoice) utt.voice = inVoice;
         utt.rate = 1.0;
         utt.pitch = 1.0;
-        utt.onend = () => {
+
+        let finished = false;
+        const finishSpeech = () => {
+          if (finished) return;
+          finished = true;
+          clearSpeakingSafetyTimer();
           isPriyaSpeaking = false;
+          setStopButtonEnabled(false);
           if (previewBtnText) previewBtnText.innerHTML = '▶ Test Voice Preview';
           resumeListeningIfReady();
         };
-        utt.onerror = () => {
-          isPriyaSpeaking = false;
-          if (previewBtnText) previewBtnText.innerHTML = '▶ Test Voice Preview';
-          resumeListeningIfReady();
-        };
+
+        utt.onend = finishSpeech;
+        utt.onerror = finishSpeech;
+
+        // Watchdog timer: macOS Chrome speechSynthesis often omits onend; never freeze the UI!
+        const wordCount = (text || '').split(/\s+/).filter(Boolean).length;
+        speakingSafetyTimer = setTimeout(finishSpeech, Math.max(4000, wordCount * 550 + 2000));
+
         window.speechSynthesis.speak(utt);
         return;
       }
       isPriyaSpeaking = false;
+      setStopButtonEnabled(false);
       if (previewBtnText) previewBtnText.innerHTML = '▶ Test Voice Preview';
       resumeListeningIfReady();
     }
@@ -3625,7 +3656,10 @@
         return;
       }
 
+      clearSpeakingSafetyTimer();
       if (activeAudio) {
+        activeAudio.onended = null;
+        activeAudio.onerror = null;
         activeAudio.pause();
         activeAudio = null;
       }
@@ -3662,17 +3696,30 @@
             activeAudio = persistentAudio;
             setStopButtonEnabled(true);
 
-            activeAudio.onended = () => {
+            const finishAudio = () => {
+              clearSpeakingSafetyTimer();
               activeAudio = null;
               isPriyaSpeaking = false;
               setStopButtonEnabled(false);
               if (previewBtnText) previewBtnText.innerHTML = '▶ Test Voice Preview';
               setTimeout(() => {
                 resumeListeningIfReady();
-              }, 400);
+              }, 350);
             };
 
-            activeAudio.onerror = (e) => {
+            activeAudio.onloadedmetadata = () => {
+              if (activeAudio && isFinite(activeAudio.duration) && activeAudio.duration > 0) {
+                clearSpeakingSafetyTimer();
+                speakingSafetyTimer = setTimeout(finishAudio, Math.ceil(activeAudio.duration * 1000) + 1500);
+              }
+            };
+
+            const wordCount = (text || '').split(/\s+/).filter(Boolean).length;
+            speakingSafetyTimer = setTimeout(finishAudio, Math.max(6000, wordCount * 650 + 3000));
+
+            activeAudio.onended = finishAudio;
+            activeAudio.onerror = () => {
+              clearSpeakingSafetyTimer();
               activeAudio = null;
               setStopButtonEnabled(false);
               fallbackToSpeechSynthesis(text, previewBtnText);
@@ -3680,7 +3727,8 @@
 
             const playPromise = activeAudio.play();
             if (playPromise !== undefined) {
-              playPromise.catch(e => {
+              playPromise.catch(() => {
+                clearSpeakingSafetyTimer();
                 fallbackToSpeechSynthesis(text, previewBtnText);
               });
             }
@@ -3717,7 +3765,10 @@
         return;
       }
 
+      clearSpeakingSafetyTimer();
       if (activeAudio) {
+        activeAudio.onended = null;
+        activeAudio.onerror = null;
         activeAudio.pause();
         activeAudio = null;
       }
@@ -3735,6 +3786,17 @@
       if (callerInput) callerInput.placeholder = 'Nisha is speaking...';
       if (liveCallerInput) liveCallerInput.placeholder = 'Nisha is speaking...';
 
+      const finishPlayback = () => {
+        clearSpeakingSafetyTimer();
+        activeAudio = null;
+        isPriyaSpeaking = false;
+        setStopButtonEnabled(false);
+        currentAgentSpokenText = '';
+        setTimeout(() => {
+          resumeListeningIfReady();
+        }, 350);
+      };
+
       try {
         const audioUrl = base64ToAudioUrl(base64, contentType || 'audio/wav');
         persistentAudio.src = audioUrl;
@@ -3742,17 +3804,21 @@
         activeAudio = persistentAudio;
         setStopButtonEnabled(true);
 
-        activeAudio.onended = () => {
-          activeAudio = null;
-          isPriyaSpeaking = false;
-          setStopButtonEnabled(false);
-          currentAgentSpokenText = '';
-          setTimeout(() => {
-            resumeListeningIfReady();
-          }, 400);
+        activeAudio.onloadedmetadata = () => {
+          if (activeAudio && isFinite(activeAudio.duration) && activeAudio.duration > 0) {
+            clearSpeakingSafetyTimer();
+            speakingSafetyTimer = setTimeout(finishPlayback, Math.ceil(activeAudio.duration * 1000) + 1500);
+          }
         };
 
-        activeAudio.onerror = (e) => {
+        const wordCount = (fallbackText || '').split(/\s+/).filter(Boolean).length;
+        speakingSafetyTimer = setTimeout(finishPlayback, Math.max(6000, wordCount * 650 + 3000));
+
+        activeAudio.onended = finishPlayback;
+        activeAudio.onstalled = finishPlayback;
+
+        activeAudio.onerror = () => {
+          clearSpeakingSafetyTimer();
           activeAudio = null;
           setStopButtonEnabled(false);
           currentAgentSpokenText = '';
@@ -3761,27 +3827,29 @@
             isPriyaSpeaking = false;
             setTimeout(() => {
               resumeListeningIfReady();
-            }, 400);
+            }, 350);
           }
         };
 
         const playPromise = activeAudio.play();
         if (playPromise !== undefined) {
-          playPromise.catch(e => {
+          playPromise.catch(() => {
+            clearSpeakingSafetyTimer();
             showAutoplayUnblockButton(audioUrl);
             isPriyaSpeaking = false;
             currentAgentSpokenText = '';
             setTimeout(() => {
               resumeListeningIfReady();
-            }, 400);
+            }, 350);
           });
         }
       } catch (err) {
+        clearSpeakingSafetyTimer();
         isPriyaSpeaking = false;
         currentAgentSpokenText = '';
         setTimeout(() => {
           resumeListeningIfReady();
-        }, 400);
+        }, 350);
       }
     }
 
@@ -4181,18 +4249,37 @@
       const input = document.getElementById('caller-input');
       const text = input ? input.value.trim() : '';
       const sid = activeStreamSid || currentLiveStreamSid;
-      if (!text || !sid) return;
+      if (!text || !sid || isDispatching) return;
       if (input) input.value = '';
-      stopCurrentSpeech();
-      await sendUtterance(text);
+      if (activeAudio) {
+        clearSpeakingSafetyTimer();
+        try { activeAudio.onended = null; activeAudio.pause(); } catch (e) {}
+        activeAudio = null;
+      }
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+      isPriyaSpeaking = false;
+      isDispatching = true;
+      pauseMicrophone();
+      try {
+        await sendUtterance(text);
+      } finally {
+        isDispatching = false;
+      }
     }
 
     async function sendQuickUtterance(text) {
+      if (isDispatching) return;
       if (!activeStreamSid) {
         await startSimulatedCall();
         setTimeout(() => sendUtterance(text), 600);
       } else {
-        await sendUtterance(text);
+        isDispatching = true;
+        pauseMicrophone();
+        try {
+          await sendUtterance(text);
+        } finally {
+          isDispatching = false;
+        }
       }
     }
 
@@ -4200,12 +4287,9 @@
 
     async function sendUtterance(text) {
       if (window.speechSynthesis) window.speechSynthesis.cancel();
+      isDispatching = true;
+      pauseMicrophone();
 
-      // If an existing utterance request is in flight, abort it cleanly so new turn takes priority!
-      if (activeUtteranceController) {
-        try { activeUtteranceController.abort(); } catch (e) {}
-        activeUtteranceController = null;
-      }
       activeUtteranceController = new AbortController();
       const signal = activeUtteranceController.signal;
 
@@ -4217,7 +4301,7 @@
           <div class="bubble-wrapper caller">
             <span class="bubble-sender-tag">You (Caller)</span>
             <div class="bubble-card">
-              ${text}
+              ${escapeHtml(text)}
             </div>
           </div>
         `;
@@ -4266,7 +4350,10 @@
         if (!reply && data.transcript) {
           const lines = data.transcript.split('\n');
           const agentLines = lines.filter(l => l.includes('Nisha Prasad:') || l.includes('Priya:'));
-          reply = agentLines[agentLines.length - 1]?.replace(/^(Nisha Prasad|Priya):\s*/, '');
+          reply = agentLines[agentLines.length - 1]
+            ?.replace(/^\[\+\d+(?:\.\d+)?s\]\s*/, '')
+            ?.replace(/^(?:Nisha Prasad|Priya):\s*/, '')
+            ?.trim();
         }
 
         if (reply) {
@@ -4277,7 +4364,7 @@
               <div class="bubble-wrapper agent">
                 <span class="bubble-sender-tag">${escapeHtml(agentTag)}</span>
                 <div class="bubble-card">
-                  ${reply}
+                  ${escapeHtml(reply)}
                 </div>
               </div>
             `;
@@ -4344,8 +4431,11 @@
     }
 
     function stopCurrentSpeech() {
+      clearSpeakingSafetyTimer();
       if (activeAudio) {
         try {
+          activeAudio.onended = null;
+          activeAudio.onerror = null;
           activeAudio.pause();
           activeAudio.currentTime = 0;
         } catch (e) {}
