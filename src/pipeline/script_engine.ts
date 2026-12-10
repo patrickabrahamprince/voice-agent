@@ -158,7 +158,8 @@ export function normalizeLocation(raw: string): { canonical: string; zone: strin
 
   // Filter out generic "Anywhere in Bangalore" if a specific zone/locality was matched (e.g. "anywhere around North Bangalore")
   const specific = matched.filter(m => m.canonical !== 'Anywhere in Bangalore');
-  const finalMatches = specific.length > 0 ? specific : matched;
+  const nonZoneSpecific = specific.filter(m => m.canonical !== m.zone);
+  const finalMatches = nonZoneSpecific.length > 0 ? nonZoneSpecific : (specific.length > 0 ? specific : matched);
   finalMatches.sort((a, b) => a.index - b.index);
 
   if (finalMatches.length > 0) {
@@ -269,16 +270,26 @@ const WORD_TO_DIGIT: Record<string, string> = {
  * - "nothing and mine" / "nothing in mine" -> "nothing in mind"
  * - "3 BH" / "2 B H K" -> "3 BHK" / "2 BHK"
  */
+export const PROFANITY_REGEX = /\b(fuck|fucking|fucked|fucker|shit|bullshit|bitch|asshole|bastard|dick|mad|stupid|idiot|dumb|moron|bakwas|bewakoof|chutiya|gandu|madarchod|behenchod|bhosdike|harami|kamina|pagal|nonsense|crap)\b/gi;
+
+export function containsProfanity(text: string): boolean {
+  if (!text) return false;
+  return new RegExp(PROFANITY_REGEX.source, 'i').test(text);
+}
+
+export function sanitizeInput(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(/\b(?:are\s+you|you\s+are|you're|ur)\s+(?:a\s+)?(?:fucking\s+)?(?:mad|stupid|idiot|dumb|moron|pagal|bewakoof)\b/gi, '')
+    .replace(new RegExp(PROFANITY_REGEX.source, 'gi'), '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function normalizeBudgetSpeech(text: string): string {
   let t = text.toLowerCase();
 
-  // Handle "to" ONLY when it means "two" before money units
-  t = t.replace(/\bto\s+(crore|lakh|cross|crose|kross|karod)\b/g, '2 $1');
-  // crore mis-hearings
-  t = t.replace(/\b(cross|crose|kross|karod|kroor|koror|crores?|crs?)\b/g, 'crore');
-  // lakh mis-hearings
-  t = t.replace(/\b(lacks|lax|laak|lacks?)\b/g, 'lakh');
-  // word numbers (multi-word decimals first so "one" doesn't clobber "one point five")
+  // word numbers FIRST (multi-word decimals first so "one" doesn't clobber "one point five")
   const words: Record<string, string> = {
     'one point five': '1.5',
     'two point five': '2.5',
@@ -287,10 +298,24 @@ export function normalizeBudgetSpeech(text: string): string {
     'three': '3',
     'four': '4',
     'five': '5',
+    'six': '6',
+    'seven': '7',
+    'eight': '8',
+    'nine': '9',
+    'ten': '10',
   };
   for (const [k, v] of Object.entries(words)) {
     t = t.replace(new RegExp(`\\b${k}\\b`, 'g'), v);
   }
+  // STT hears Cr as CM / see em / car
+  t = t.replace(/(\d+(?:\.\d+)?)\s*(?:cm|c\.m\.|see em|see-em)\b/gi, '$1 crore');
+  t = t.replace(/(\d+(?:\.\d+)?)\s*car\b/gi, '$1 crore');
+  // Handle "to" ONLY when it means "two" before money units
+  t = t.replace(/\bto\s+(crore|lakh|cross|crose|kross|karod|cm)\b/g, '2 $1');
+  // crore mis-hearings
+  t = t.replace(/\b(cross|crose|kross|karod|kroor|koror|crores?|crs?)\b/g, 'crore');
+  // lakh mis-hearings
+  t = t.replace(/\b(lacks|lax|laak|lakh|lakhs)\b/g, 'lakh');
   return t;
 }
 
@@ -485,9 +510,10 @@ export class ScriptEngine {
     }
 
     if (!this.data.sizeInMind) {
-      const sizeMatch = normalized.match(/\b(\d+[\d,]*\s*(?:sq\s*ft|sqft|sft|square\s*feet|sq\s*yd|sqyd))\b/i);
+      const sizeMatch = normalized.match(/\b(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|sq\s*yd|sqyd)\b/i);
       if (sizeMatch && sizeMatch[1]) {
-        this.data.sizeInMind = sizeMatch[1].trim();
+        const unit = /yd/i.test(sizeMatch[2]) ? 'sq yd' : 'sq ft';
+        this.data.sizeInMind = `${sizeMatch[1].replace(/,/g, '')} ${unit}`;
         count++;
       }
     }
@@ -505,18 +531,18 @@ export class ScriptEngine {
     if (!this.data.budget) {
       const rangeMatch = normalized.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*(crore|lakh)/i);
       if (rangeMatch) {
-        this.data.budget = `${rangeMatch[1]} to ${rangeMatch[2]} ${rangeMatch[3].toLowerCase() === 'crore' ? 'Cr' : 'Lakh'}`;
+        this.data.budget = `${rangeMatch[1]} to ${rangeMatch[2]} ${rangeMatch[3].toLowerCase() === 'crore' ? 'Crore' : 'Lakhs'}`;
         count++;
       } else {
         const budgetMatches = [...normalized.matchAll(/(\d+(\.\d+)?)\s*(crore|lakh)/gi)];
         if (budgetMatches.length > 0) {
           const last = budgetMatches[budgetMatches.length - 1];
-          this.data.budget = `${last[1]} ${last[3].toLowerCase() === 'crore' ? 'Cr' : 'Lakh'}`;
+          this.data.budget = `${last[1]} ${last[3].toLowerCase() === 'crore' ? 'Crore' : 'Lakhs'}`;
           count++;
         } else {
           const budgetMatch = normalized.match(/\b((?:under|below|around|upto|up to|between|within)?\s*\d+(?:\.\d+)?(?:\s*(?:to|-)\s*\d+(?:\.\d+)?)?\s*(?:cr|crore|crores|lakh|lakhs|lac|lacs|k))\b/i);
           if (budgetMatch && budgetMatch[1]) {
-            this.data.budget = budgetMatch[1].trim();
+            this.data.budget = budgetMatch[1].trim().replace(/\bcr\b/gi, 'Crore').replace(/\blacs?\b/gi, 'Lakhs');
             count++;
           }
         }
@@ -632,7 +658,9 @@ export class ScriptEngine {
    * Returns the next script line with warm human acknowledgment based on what the caller said.
    */
   public getNextScriptLine(userText: string): ScriptLineResult {
-    const raw = repairRealEstateStt((userText || '').trim());
+    const rawUserInput = (userText || '').trim();
+    const hadProfanityOrAnger = containsProfanity(rawUserInput) || /\b(?:are\s+you|you\s+are|you're|ur)\s+(?:a\s+)?(?:mad|stupid|idiot|dumb|moron)\b/i.test(rawUserInput);
+    const raw = repairRealEstateStt(sanitizeInput(rawUserInput));
     const text = raw.toLowerCase();
     const prevStep = this.currentStep;
     const finalize = (res: ScriptLineResult): ScriptLineResult => {
@@ -668,10 +696,10 @@ export class ScriptEngine {
     // === FULL INTENT LAYER (runs BEFORE slot-filling on EVERY turn; Intent always wins) ===
 
     // A. STOP / DND - Highest priority
-    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|stop wasting|shut up|stop|remove me|remove my number|delete my number|delete.*number|not interested|no need|don't want|dont want|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo|nahi chahiye|nahin chahiye)\b/i.test(text);
+    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|stop wasting|shut up|stop|remove me|remove my number|delete my number|delete.*number|not interested|no need|don't want|dont want|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo|nahi chahiye|nahin chahiye)\b/i.test(rawUserInput.toLowerCase());
     if (isExplicitDnd) {
       this.currentStep = ScriptStep.COMPLETED;
-      const isPoliteOptOut = /\b(not interested|no need)\b/i.test(text);
+      const isPoliteOptOut = /\b(not interested|no need)\b/i.test(rawUserInput.toLowerCase());
       return finalize({
         handled: true,
         intent: 'STOP_DND',
@@ -681,6 +709,42 @@ export class ScriptEngine {
         step: ScriptStep.COMPLETED,
         shouldClose: true,
       });
+    }
+
+    // A2. ANGER / INSULT / PROFANITY - Apologize without ever repeating profanity/insult
+    if (hadProfanityOrAnger) {
+      const prevBudget = this.data.budget;
+      const prevLocation = this.data.preferredLocation;
+      const prevBedrooms = this.data.bedrooms;
+      const prevSize = this.data.sizeInMind;
+      const prevProp = this.data.propertyType;
+      const prevPurpose = this.data.purpose;
+      const updated = this.extractInlineEntities(raw, true);
+      if (updated > 0) {
+        const correctedVal =
+          (this.data.budget && this.data.budget !== prevBudget ? this.data.budget : null) ||
+          (this.data.preferredLocation && this.data.preferredLocation !== prevLocation ? this.data.preferredLocation : null) ||
+          (this.data.bedrooms && this.data.bedrooms !== prevBedrooms ? this.data.bedrooms : null) ||
+          (this.data.sizeInMind && this.data.sizeInMind !== prevSize ? this.data.sizeInMind : null) ||
+          (this.data.propertyType && this.data.propertyType !== prevProp ? this.data.propertyType : null) ||
+          (this.data.purpose && this.data.purpose !== prevPurpose ? this.data.purpose : null) ||
+          this.data.budget || this.data.preferredLocation || this.data.bedrooms || this.data.sizeInMind || this.data.propertyType;
+        const nextStep = this.getNextUnansweredStep();
+        this.currentStep = nextStep;
+        return finalize({
+          handled: true,
+          intent: 'ANGER_CORRECTION',
+          response: `Sorry about that - you meant ${correctedVal}, is that correct? ${this.getQuestionPrompt(nextStep)}`,
+          step: nextStep,
+          shouldClose: nextStep === ScriptStep.COMPLETED,
+        });
+      }
+      return {
+        handled: true,
+        intent: 'ANGER_APOLOGY',
+        response: `I'm really sorry about that - let me get this right. ${this.getRepeatPromptForCurrentStep()}`,
+        step: this.currentStep,
+      };
     }
 
     // B. WRONG NUMBER / NOT THE PERSON
@@ -1103,10 +1167,18 @@ export class ScriptEngine {
         this.clarificationRetriesOnStep = 0;
         const nextStep = this.getNextUnansweredStep();
         this.currentStep = nextStep;
-        const summaryToken = [this.data.bedrooms, this.data.preferredLocation, this.data.budget].filter(Boolean).join(', ') || this.data.propertyType;
+        const locDisplay = this.data.preferredLocation
+          ? (() => {
+              const z = normalizeLocation(this.data.preferredLocation).zone;
+              return z && z !== this.data.preferredLocation && z !== 'Bangalore' && z !== 'Open to locations'
+                ? `${this.data.preferredLocation}, ${z}`
+                : this.data.preferredLocation;
+            })()
+          : null;
+        const summaryToken = [this.data.propertyType, this.data.bedrooms, this.data.sizeInMind, locDisplay, this.data.budget].filter(Boolean).join(', ') || this.data.propertyType;
         return {
           handled: true,
-          response: `${summaryToken}, noted! ${this.getQuestionPrompt(nextStep)}`,
+          response: `${summaryToken}, got it. ${this.getQuestionPrompt(nextStep)}`,
           step: nextStep,
           shouldClose: nextStep === ScriptStep.COMPLETED,
         };
@@ -1133,7 +1205,13 @@ export class ScriptEngine {
       }
 
       this.clarificationRetriesOnStep = 0;
-      this.data.propertyType = raw;
+      this.data.propertyType = /\b(plot|plots|plotting|land)\b/i.test(text)
+        ? 'Plot'
+        : /\b(villa|villas)\b/i.test(text)
+          ? 'Villa'
+          : /\b(apartment|apartments|flat|flats|\d+\s*bhk)\b/i.test(text)
+            ? 'Apartment'
+            : 'Flexible';
 
       let ack = 'Got it, noted!';
       if (text.includes('plot') || text.includes('plotting') || text.includes('land')) {
@@ -1236,22 +1314,25 @@ export class ScriptEngine {
       }
 
       this.clarificationRetriesOnStep = 0;
-      const bhkCleanMatch = raw.match(/\b(\d+)\s*bhk\b/i);
-      this.data.bedrooms = bhkCleanMatch ? `${bhkCleanMatch[1]} BHK` : raw;
-      let ack = `${raw}, noted!`;
-      if (/\b(\d+)\s*bhk\b/i.test(raw)) {
-        const bhkNum = raw.match(/\b(\d+)\s*bhk\b/i)?.[1];
-        ack = `${bhkNum} BHK, noted!`;
-      } else if (text.includes('3') || text.includes('three')) {
-        ack = '3 bedrooms, perfect!';
-      } else if (text.includes('2') || text.includes('two')) {
-        ack = '2 BHK, noted!';
-      } else if (text.includes('4') || text.includes('four')) {
-        ack = '4 bedrooms, spacious!';
-      } else if (text.includes('1') || text.includes('one') || text.includes('studio')) {
-        ack = '1 BHK, noted!';
-      } else if (/\b(any|flexible|anything)\b/i.test(text)) {
-        ack = 'Flexible on bedrooms!';
+      const bhkCleanMatch = raw.match(/\b(\d+)\s*bhk\b/i) || raw.match(/\b(\d+)\s*bed/i);
+      if (bhkCleanMatch) {
+        this.data.bedrooms = `${bhkCleanMatch[1]} BHK`;
+      } else if (/\bstudio\b/i.test(text)) {
+        this.data.bedrooms = '1 BHK';
+      } else if (/\b(any|flexible|anything|nothing in mind|no preference)\b/i.test(text)) {
+        this.data.bedrooms = 'Flexible';
+      } else {
+        this.data.bedrooms = 'Flexible';
+      }
+      let ack = this.data.bedrooms === 'Flexible' ? 'Flexible on bedrooms.' : `${this.data.bedrooms}, noted.`;
+      if (/\b4\s*bhk\b/i.test(this.data.bedrooms)) {
+        ack = '4 BHK, noted.';
+      } else if (/\b3\s*bhk\b/i.test(this.data.bedrooms)) {
+        ack = '3 BHK, noted.';
+      } else if (/\b2\s*bhk\b/i.test(this.data.bedrooms)) {
+        ack = '2 BHK, noted.';
+      } else if (/\b1\s*bhk\b/i.test(this.data.bedrooms)) {
+        ack = '1 BHK, noted.';
       }
 
       this.currentStep = ScriptStep.Q3_SIZE;
@@ -1292,21 +1373,28 @@ export class ScriptEngine {
         };
       }
 
-      this.data.sizeInMind = raw;
       let ack = 'Understood!';
       if (/\b(any|anything|nothing|nothing in mind|no preference|not sure|dont know|don't know|no idea|open|standard|flexible|whatever)\b/i.test(text)) {
+        this.data.sizeInMind = 'Flexible';
         ack = 'Flexible on the size, got it!';
       } else if (/\d+/.test(text)) {
-        const numMatch = raw.match(/(\d+[\d,]*\s*(?:sq\s*ft|sqft|sft|square\s*feet|feet)?)/i);
+        const numMatch = raw.match(/(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|feet|sq\s*yd|sqyd)?/i);
         if (numMatch && numMatch[1]) {
-          ack = `${numMatch[1].trim()}, noted!`;
+          const unit = numMatch[2] && /yd/i.test(numMatch[2]) ? 'sq yd' : 'sq ft';
+          this.data.sizeInMind = `${numMatch[1].replace(/,/g, '')} ${unit}`;
+          ack = `${this.data.sizeInMind}, noted!`;
         } else {
+          this.data.sizeInMind = 'Flexible';
           ack = 'Noted on the size!';
         }
       } else if (/\b(big|spacious|large)\b/i.test(text)) {
+        this.data.sizeInMind = 'Spacious';
         ack = 'A spacious layout, wonderful!';
       } else if (/\b(small|compact)\b/i.test(text)) {
+        this.data.sizeInMind = 'Compact';
         ack = 'A compact layout, got it!';
+      } else {
+        this.data.sizeInMind = 'Flexible';
       }
 
       this.clarificationRetriesOnStep = 0;
@@ -1331,16 +1419,19 @@ export class ScriptEngine {
         };
       }
 
-      this.data.purpose = raw;
-      let ack = 'Got it!';
-      if (text.includes('self') || text.includes('live') || text.includes('family') || text.includes('own')) {
-        ack = 'Self use, wonderful!';
+      let ack = 'Got it.';
+      if (/\b(both|either)\b/i.test(text)) {
+        this.data.purpose = 'Both';
+        ack = 'Both self use and investment, got it.';
+      } else if (text.includes('self') || text.includes('live') || text.includes('family') || text.includes('own')) {
+        this.data.purpose = 'Self use';
+        ack = 'Self use, got it.';
       } else if (text.includes('invest') || text.includes('rent') || text.includes('roi')) {
-        ack = 'Investment, great!';
-      } else if (/\b(both|either)\b/i.test(text)) {
-        ack = 'Good for both self use and investment!';
-      } else if (/\b(any|not sure|dont know|don't know)\b/i.test(text)) {
-        ack = 'Open on the purpose, got it!';
+        this.data.purpose = 'Investment';
+        ack = 'Investment, got it.';
+      } else {
+        this.data.purpose = 'Flexible';
+        ack = 'Open on the purpose, got it.';
       }
 
       this.currentStep = ScriptStep.Q5_BUDGET;
@@ -1374,45 +1465,49 @@ export class ScriptEngine {
         }
         // Never trap caller in a budget loop — note flexible/open and move to location!
         this.clarificationRetriesOnStep = 0;
-        this.data.budget = raw || 'Flexible';
-        this.currentStep = ScriptStep.Q6_LOCATION;
+        this.data.budget = 'Flexible';
+        const nextStepFallback = this.getNextUnansweredStep();
+        this.currentStep = nextStepFallback;
         return finalize({
           handled: true,
-          response: `Noted budget as ${this.data.budget}! Which location do you prefer?`,
-          step: ScriptStep.Q6_LOCATION,
+          response: `Flexible on the budget, got it. ${this.getQuestionPrompt(nextStepFallback)}`,
+          step: nextStepFallback,
+          shouldClose: nextStepFallback === ScriptStep.COMPLETED,
         });
       }
 
       this.clarificationRetriesOnStep = 0;
-      const crClean = raw.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*(?:crore|crores|cr)/i) || raw.match(/(\d+(?:\.\d+)?)\s*(?:crore|crores|cr)\b/i);
-      const lakhClean = raw.match(/(\d+(?:\.\d+)?)\s*(?:lakh|lakhs|lac|lacs)\b/i);
-      if (crClean) {
-        this.data.budget = crClean[2] ? `${crClean[1]} to ${crClean[2]} Cr` : `${crClean[1]} Cr`;
+      const budgetText = raw.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|\d+(?:\.\d+)?)\s*(?:year|yr|years|yrs)\b/gi, (_m, n: string) => `${WORD_TO_DIGIT[n.toLowerCase()] || n} crore`);
+      const crLakhCombo = budgetText.match(/(\d+(?:\.\d+)?)\s*(?:crore|crores|cr)\s+(\d+(?:\.\d+)?)\s*(?:lakh|lakhs|lac|lacs)/i);
+      const crClean = budgetText.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*(?:crore|crores|cr)/i) || budgetText.match(/(\d+(?:\.\d+)?)\s*(?:crore|crores|cr)\b/i);
+      const lakhClean = budgetText.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*(?:lakh|lakhs|lac|lacs)/i) || budgetText.match(/(\d+(?:\.\d+)?)\s*(?:lakh|lakhs|lac|lacs)\b/i);
+      const bareRange = budgetText.match(/\b(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\b/);
+
+      let ack = 'Flexible on the budget, got it.';
+      if (/\b(flexible|depends|not decided|not fixed|haven't decided|havent decided|no limit|no budget|nothing|nothing in mind|no preference|open|not sure|dont know|don't know|any|whatever|anything)\b/i.test(text)) {
+        this.data.budget = 'Flexible';
+        ack = 'Flexible on the budget, got it.';
+      } else if (crLakhCombo) {
+        this.data.budget = `${crLakhCombo[1]} Crore ${crLakhCombo[2]} Lakhs`;
+        ack = `Got it, around ${this.data.budget} - is that right?`;
+      } else if (crClean) {
+        this.data.budget = crClean[2] ? `${crClean[1]} to ${crClean[2]} Crore` : `${crClean[1]} Crore`;
+        ack = `Got it, around ${this.data.budget} - is that right?`;
       } else if (lakhClean) {
-        this.data.budget = `${lakhClean[1]} Lakh`;
+        this.data.budget = lakhClean[2] ? `${lakhClean[1]} to ${lakhClean[2]} Lakhs` : `${lakhClean[1]} Lakhs`;
+        ack = `Got it, around ${this.data.budget} - is that right?`;
+      } else if (bareRange) {
+        this.data.budget = `${bareRange[1]} to ${bareRange[2]} Crore`;
+        ack = `Got it, around ${this.data.budget} - is that right?`;
       } else {
-        this.data.budget = raw;
-      }
-      let ack = `So around ${raw}, noted!`;
-      const numRangeMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)(?:\s*(crore|crores|cr|lakh|lakhs))?/i);
-      if (/\b(flexible|depends|not decided|not fixed|haven't decided|havent decided|no limit|no budget|nothing|nothing in mind|no preference|open|not sure|dont know|don't know)\b/i.test(text)) {
-        ack = 'Flexible on the budget!';
-      } else if (numRangeMatch) {
-        const unit = numRangeMatch[3] && /lakh/i.test(numRangeMatch[3]) ? 'Lakh' : 'Crore';
-        ack = `So around ${numRangeMatch[1]} to ${numRangeMatch[2]} ${unit}, is that right?`;
-      } else if (/\b(cr|crore|crores)\b/i.test(text)) {
-        const cleanBudget = raw.replace(/^(what i just said|i just said|i said|it is|its|it's|my budget is|budget is|anywhere between|anywhere|any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
-        if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
-          ack = `So around ${cleanBudget.replace(/\bcr\b/gi, 'Crore')}, noted!`;
+        const bareNum = budgetText.match(/\b(\d+(?:\.\d+)?)\b/);
+        if (bareNum) {
+          const val = parseFloat(bareNum[1]);
+          this.data.budget = val >= 15 ? `${bareNum[1]} Lakhs` : `${bareNum[1]} Crore`;
+          ack = `Got it, around ${this.data.budget} - is that right?`;
         } else {
-          ack = 'Noted on the budget in crores!';
-        }
-      } else if (/\b(lakh|lakhs|lac|lacs)\b/i.test(text)) {
-        const cleanBudget = raw.replace(/^(what i just said|i just said|anywhere between|anywhere|any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
-        if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
-          ack = `${cleanBudget.charAt(0).toUpperCase() + cleanBudget.slice(1)}, noted!`;
-        } else {
-          ack = 'Noted on the budget in lakhs!';
+          this.data.budget = 'Flexible';
+          ack = 'Flexible on the budget, got it.';
         }
       }
 
@@ -1439,23 +1534,30 @@ export class ScriptEngine {
       }
 
       const locInfo = normalizeLocation(raw);
-      this.data.preferredLocation = locInfo.canonical || raw;
-
-      let ack = `${this.data.preferredLocation}, noted!`;
+      let ack = 'Anywhere in Bangalore, got it.';
       if (locInfo.matches.length >= 2) {
-        ack = `${locInfo.matches.join(' or ')}, ${locInfo.zone}, got it!`;
+        this.data.preferredLocation = `${locInfo.matches.join(' or ')}, ${locInfo.zone}`;
+        ack = `${this.data.preferredLocation}, got it.`;
       } else if (locInfo.canonical === 'Anywhere in Bangalore') {
-        ack = 'Anywhere in Bangalore, Open to locations!';
+        this.data.preferredLocation = 'Anywhere in Bangalore';
+        ack = 'Anywhere in Bangalore, got it.';
       } else if (locInfo.canonical) {
-        if (locInfo.canonical === locInfo.zone) {
-          ack = `${locInfo.canonical}, wonderful choice!`;
-        } else {
-          ack = `${locInfo.canonical}, ${locInfo.zone}, wonderful choice!`;
-        }
+        this.data.preferredLocation = locInfo.canonical === locInfo.zone || locInfo.zone === 'Bangalore'
+          ? locInfo.canonical
+          : `${locInfo.canonical}, ${locInfo.zone}`;
+        ack = `${this.data.preferredLocation}, got it.`;
       } else {
-        const cleanLoc = raw.replace(/^(in|at|around|near|prefer|looking for)\s+/i, '').replace(/[.,!?]/g, '').trim();
-        if (cleanLoc.length > 0 && cleanLoc.length <= 30) {
-          ack = `${cleanLoc.charAt(0).toUpperCase() + cleanLoc.slice(1)}, noted!`;
+        const cleanLoc = raw.replace(/^(?:in|at|around|near|prefer|looking for)\s+/i, '').replace(/[^a-zA-Z\s]/g, '').trim();
+        if (cleanLoc.length >= 2 && cleanLoc.length <= 25 && cleanLoc.split(/\s+/).length <= 3) {
+          const titled = cleanLoc.split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+          this.data.preferredLocation = titled;
+          ack = `${titled}, got it.`;
+        } else {
+          return {
+            handled: true,
+            response: "Sorry, I didn't catch that location - could you repeat?",
+            step: this.currentStep,
+          };
         }
       }
 
@@ -1490,14 +1592,18 @@ export class ScriptEngine {
         };
       }
 
-      this.data.constructionStatus = raw;
-      let ack = `${raw}, noted!`;
+      let ack = 'Flexible on status, got it.';
       if (/\b(any|either|both|no preference|flexible|dont mind|don't mind)\b/i.test(text)) {
-        ack = 'Flexible on ready or under construction!';
+        this.data.constructionStatus = 'Flexible';
+        ack = 'Flexible on status, got it.';
       } else if (text.includes('ready')) {
-        ack = 'Ready to move in, excellent!';
+        this.data.constructionStatus = 'Ready to move in';
+        ack = 'Ready to move in, got it.';
       } else if (text.includes('under') || text.includes('construction') || text.includes('launch')) {
-        ack = 'Under construction, noted!';
+        this.data.constructionStatus = 'Under construction';
+        ack = 'Under construction, got it.';
+      } else {
+        this.data.constructionStatus = 'Flexible';
       }
 
       this.currentStep = ScriptStep.Q8_BOOKING_TIMELINE;
@@ -1522,12 +1628,22 @@ export class ScriptEngine {
       }
 
       const isAfterVisit = /\b(see the property|site visit|after visit|based on that|let you know)\b/i.test(text);
-      this.data.bookingTimeline = isAfterVisit ? 'After site visit' : raw;
-      let ack = isAfterVisit ? 'After seeing the property, understood!' : (raw.length <= 30 ? `${raw}, perfect!` : 'Understood on the timeline!');
-      if (/\b(immediate|immediately|asap|now|this week)\b/i.test(text)) {
-        ack = 'Immediate booking, wonderful!';
-      } else if (/\b(month|this month|next month)\b/i.test(text)) {
-        ack = 'Within the month, got it!';
+      let ack = 'Noted on the timeline.';
+      if (isAfterVisit) {
+        this.data.bookingTimeline = 'After site visit';
+        ack = 'After seeing the property, understood.';
+      } else if (/\b(immediate|immediately|asap|now|this week)\b/i.test(text)) {
+        this.data.bookingTimeline = 'Immediate';
+        ack = 'Immediate booking, got it.';
+      } else if (/\b(within a month|this month|next month|1 month|one month|month)\b/i.test(text)) {
+        this.data.bookingTimeline = 'Within a month';
+        ack = 'Within a month, got it.';
+      } else if (/\b(3 months|three months|6 months|six months|next year|year)\b/i.test(text)) {
+        this.data.bookingTimeline = /\bnext year|year\b/i.test(text) ? 'Next year' : /\b6\b|six/i.test(text) ? '6 months' : 'Within 3 months';
+        ack = `${this.data.bookingTimeline}, got it.`;
+      } else {
+        this.data.bookingTimeline = 'Flexible';
+        ack = 'Noted on the timeline.';
       }
 
       const nextStep = this.getNextUnansweredStep();

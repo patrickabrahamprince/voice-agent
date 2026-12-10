@@ -10,7 +10,7 @@ import { callEventsBroadcaster } from './events.js';
 import { CallAudioRecorder } from './recorder.js';
 import { semanticTurnDetector, STANDALONE_VALID_ANSWERS } from './turn_detector.js';
 import { isTransferIntent, transferCallToHuman, plivoClient } from './transfer.js';
-import { ScriptEngine, ScriptStep, getScriptGreeting, repairRealEstateStt, isValidName } from './script_engine.js';
+import { ScriptEngine, ScriptStep, getScriptGreeting, repairRealEstateStt, isValidName, containsProfanity } from './script_engine.js';
 
 function repairTelephonyTranscript(rawText: string): string {
   return repairRealEstateStt(rawText);
@@ -690,6 +690,10 @@ export class VoiceSession {
    * Streams text to telephony audio using Sarvam AI Bulbul 8kHz G.711 mulaw.
    */
   private async speakText(rawText: string): Promise<void> {
+    if (containsProfanity(rawText)) {
+      console.warn('[TTS Guard] Blocked profanity/parrot response before TTS.');
+      rawText = 'Sorry, let me confirm that again.';
+    }
     const normalized = normalizeRealEstateText(rawText);
     if (!normalized.trim()) return;
 
