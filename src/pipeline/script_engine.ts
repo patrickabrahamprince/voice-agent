@@ -338,9 +338,15 @@ export function repairRealEstateStt(rawText: string): string {
     }
   );
 
-  // 4.5 Phonetic mishearings for property type, BHK & city ("a part meant" -> "apartment", "to be ache" -> "2 BHK", "banglore" -> "Bangalore")
+  // 4.5 Phonetic mishearings for property type, BHK, purpose, budget & city
   text = text.replace(/\ba\s+part\s+meant\b/gi, 'apartment');
   text = text.replace(/\bto\s+be\s+ache\b/gi, '2 BHK');
+  text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
+  text = text.replace(/\b(celsius|cell\s*use|self\s*used)\b/gi, 'self use');
+  text = text.replace(
+    /\b(budget(?:\s+is)?(?:\s+around|\s+about|\s+approx)?\s+)(one|two|three|four|five|six|seven|eight|nine|ten|\d+(?:\.\d+)?)\s+year\b/gi,
+    (_m, prefix: string, numRaw: string) => `${prefix}${WORD_TO_DIGIT[numRaw.toLowerCase()] || numRaw} crore`
+  );
   text = text.replace(/\bwhite\s+field\b/gi, 'Whitefield');
   text = text.replace(/\bbanglore\b/gi, 'Bangalore');
 
@@ -373,7 +379,7 @@ export function isOffScriptQuery(text: string): boolean {
 
   // Bot / AI questions & off-script property/price/legal/jailbreak queries
   if (/\b(are you (an )?ai|are you a robot|are you real|are you human|robot ho|ai ho)\b/i.test(lower)) return true;
-  if (/\b(discount|negotiable|offers?|rera|possession|amenities|clubhouse|builder|vastu|gst|registration|black money|benami|joke|sing a song|chatgpt|ignore instructions|compare with other builders)\b/i.test(lower)) return true;
+  if (/\b(discount|negotiable|offers?|rera|possession|amenities|clubhouse|builder|vastu|gst|registration|black money|benami|joke|sing a song|chatgpt|ignore instructions|compare with other builders|what projects|projects you have|know more about|more about|details about|tell me about)\b/i.test(lower)) return true;
 
   return false;
 }
@@ -816,7 +822,7 @@ export class ScriptEngine {
     // H. DONT_KNOW / UNSURE / VAGUE (do NOT force-fit into slot; clarify once, then mark Undecided)
     const startsWithFillerVague = /^(honestly|basically|actually|well|so|arey)\b/i.test(text) && /\b(don't know|dont know|not sure|no idea|see how|let me see|maybe|depends|confused|will think)\b/i.test(text);
     const isExplicitVague = /\b(don't know|dont know|not sure|no idea|not decided yet|haven't decided|havent decided|confused|maybe|depends|see how|let me see|will think)\b/i.test(text);
-    const hasHardSlotValue = /\b(\d+|apartment|flat|villa|plot|self|invest|whitefield|hennur|bangalore|ready|under construction|month|week|immediate)\b/i.test(text);
+    const hasHardSlotValue = /\b(\d+\s*(?:bhk|bed|cr|crore|lakh|sq|month|year|week|am|pm)|apartment|flat|villa|plot|self|invest|whitefield|hennur|bangalore|ready|under construction|month|week|immediate)\b/i.test(text);
     if ((startsWithFillerVague || isExplicitVague) && !hasHardSlotValue && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.Q8_BOOKING_TIMELINE) {
       this.vagueRetriesOnStep++;
       if (this.vagueRetriesOnStep < 2) {
@@ -933,6 +939,16 @@ export class ScriptEngine {
         }
       }
 
+      if (/\b(who is this|who are you|who is calling|who's calling)\b/i.test(text)) {
+        this.awaitingNameAfterNo = false;
+        this.currentStep = ScriptStep.CONFIRM_INTEREST;
+        return {
+          handled: true,
+          response: 'I am Nisha Prasad, Property Advisor, calling regarding real estate investment options. Are you currently looking for any investment options in Real Estate?',
+          step: ScriptStep.CONFIRM_INTEREST,
+        };
+      }
+
       const isIdentityConfirmed = /\b(yes|yeah|yep|ha|haan|hanji|speaking|this is|i am|correct|right|tell me)\b/i.test(text);
       if (isOffScriptQuery(text) && !isIdentityConfirmed && !extractedName) {
         return {
@@ -983,7 +999,8 @@ export class ScriptEngine {
       if (text.includes('apartment') || text.includes('flat')) {
         this.data.propertyType = 'Apartment';
         if (/\b(\d+\s*bhk|\d+\s*bed)\b/i.test(text)) {
-          this.data.bedrooms = raw;
+          const bhkCleanMatch = raw.match(/\b(\d+)\s*bhk\b/i);
+      this.data.bedrooms = bhkCleanMatch ? `${bhkCleanMatch[1]} BHK` : raw;
           this.currentStep = ScriptStep.Q3_SIZE;
           return {
             handled: true,
@@ -1083,6 +1100,7 @@ export class ScriptEngine {
       // Check for multi-entity answers (e.g. "I want a 2BHK in Whitefield under 1Cr")
       const extractedCount = this.extractInlineEntities(raw);
       if (extractedCount >= 2 && this.data.propertyType) {
+        this.clarificationRetriesOnStep = 0;
         const nextStep = this.getNextUnansweredStep();
         this.currentStep = nextStep;
         const summaryToken = [this.data.bedrooms, this.data.preferredLocation, this.data.budget].filter(Boolean).join(', ') || this.data.propertyType;
@@ -1137,7 +1155,8 @@ export class ScriptEngine {
 
       // Check if user also gave bedrooms in the same sentence (e.g. "3 BHK apartment")
       if (/\b(\d+\s*bhk|\d+\s*bed|two|three|four)\b/i.test(text)) {
-        this.data.bedrooms = raw;
+        const bhkCleanMatch = raw.match(/\b(\d+)\s*bhk\b/i);
+      this.data.bedrooms = bhkCleanMatch ? `${bhkCleanMatch[1]} BHK` : raw;
         this.currentStep = ScriptStep.Q3_SIZE;
         return {
           handled: true,
@@ -1168,6 +1187,7 @@ export class ScriptEngine {
 
       const extractedCount = this.extractInlineEntities(raw);
       if (extractedCount >= 2 && this.data.bedrooms) {
+        this.clarificationRetriesOnStep = 0;
         const nextStep = this.getNextUnansweredStep();
         this.currentStep = nextStep;
         return {
@@ -1216,7 +1236,8 @@ export class ScriptEngine {
       }
 
       this.clarificationRetriesOnStep = 0;
-      this.data.bedrooms = raw;
+      const bhkCleanMatch = raw.match(/\b(\d+)\s*bhk\b/i);
+      this.data.bedrooms = bhkCleanMatch ? `${bhkCleanMatch[1]} BHK` : raw;
       let ack = `${raw}, noted!`;
       if (/\b(\d+)\s*bhk\b/i.test(raw)) {
         const bhkNum = raw.match(/\b(\d+)\s*bhk\b/i)?.[1];
@@ -1252,7 +1273,15 @@ export class ScriptEngine {
           currentQuestion: 'Any particular size in mind?',
         };
       }
-      const hasSize = /\b(\d+|sq\s*ft|sqft|sft|square\s*feet|feet|big|small|compact|spacious|any|standard|not sure|dont know|don't know|anything|nothing|nothing in mind|no idea|no preference|open|flexible|whatever)\b/i.test(text);
+      const hasSize = /\b(\d+|big|small|compact|spacious|large|any|standard|not sure|dont know|don't know|anything|nothing|nothing in mind|no idea|no preference|open|flexible|whatever)\b/i.test(text);
+      if (!hasSize && /\b(sq\s*ft|sqft|sft|square\s*feet|feet)\b/i.test(text) && this.clarificationRetriesOnStep < 1) {
+        this.clarificationRetriesOnStep++;
+        return {
+          handled: true,
+          response: 'How many square feet are you looking for, roughly?',
+          step: this.currentStep,
+        };
+      }
       if (!hasSize && isOffScriptQuery(text)) {
         return {
           handled: false,
@@ -1280,6 +1309,7 @@ export class ScriptEngine {
         ack = 'A compact layout, got it!';
       }
 
+      this.clarificationRetriesOnStep = 0;
       this.currentStep = ScriptStep.Q4_PURPOSE;
       return {
         handled: true,
@@ -1354,7 +1384,15 @@ export class ScriptEngine {
       }
 
       this.clarificationRetriesOnStep = 0;
-      this.data.budget = raw;
+      const crClean = raw.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*(?:crore|crores|cr)/i) || raw.match(/(\d+(?:\.\d+)?)\s*(?:crore|crores|cr)\b/i);
+      const lakhClean = raw.match(/(\d+(?:\.\d+)?)\s*(?:lakh|lakhs|lac|lacs)\b/i);
+      if (crClean) {
+        this.data.budget = crClean[2] ? `${crClean[1]} to ${crClean[2]} Cr` : `${crClean[1]} Cr`;
+      } else if (lakhClean) {
+        this.data.budget = `${lakhClean[1]} Lakh`;
+      } else {
+        this.data.budget = raw;
+      }
       let ack = `So around ${raw}, noted!`;
       const numRangeMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)(?:\s*(crore|crores|cr|lakh|lakhs))?/i);
       if (/\b(flexible|depends|not decided|not fixed|haven't decided|havent decided|no limit|no budget|nothing|nothing in mind|no preference|open|not sure|dont know|don't know)\b/i.test(text)) {
@@ -1363,7 +1401,7 @@ export class ScriptEngine {
         const unit = numRangeMatch[3] && /lakh/i.test(numRangeMatch[3]) ? 'Lakh' : 'Crore';
         ack = `So around ${numRangeMatch[1]} to ${numRangeMatch[2]} ${unit}, is that right?`;
       } else if (/\b(cr|crore|crores)\b/i.test(text)) {
-        const cleanBudget = raw.replace(/^(what i just said|i just said|i said|it is|its|it's|my budget is|anywhere between|anywhere|any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
+        const cleanBudget = raw.replace(/^(what i just said|i just said|i said|it is|its|it's|my budget is|budget is|anywhere between|anywhere|any|around|somewhere|maybe|like|between)\s+/i, '').replace(/[,!?]/g, '').replace(/\.+$/g, '').trim();
         if (cleanBudget.length > 0 && cleanBudget.length <= 30) {
           ack = `So around ${cleanBudget.replace(/\bcr\b/gi, 'Crore')}, noted!`;
         } else {
@@ -1378,11 +1416,13 @@ export class ScriptEngine {
         }
       }
 
-      this.currentStep = ScriptStep.Q6_LOCATION;
+      const nextStep = this.getNextUnansweredStep();
+      this.currentStep = nextStep;
       return {
         handled: true,
-        response: `${ack} Which location do you prefer?`,
-        step: ScriptStep.Q6_LOCATION,
+        response: `${ack} ${this.getQuestionPrompt(nextStep)}`,
+        step: nextStep,
+        shouldClose: nextStep === ScriptStep.COMPLETED,
       };
     }
 
@@ -1481,19 +1521,21 @@ export class ScriptEngine {
         };
       }
 
-      this.data.bookingTimeline = raw;
-      let ack = `${raw}, perfect!`;
+      const isAfterVisit = /\b(see the property|site visit|after visit|based on that|let you know)\b/i.test(text);
+      this.data.bookingTimeline = isAfterVisit ? 'After site visit' : raw;
+      let ack = isAfterVisit ? 'After seeing the property, understood!' : (raw.length <= 30 ? `${raw}, perfect!` : 'Understood on the timeline!');
       if (/\b(immediate|immediately|asap|now|this week)\b/i.test(text)) {
         ack = 'Immediate booking, wonderful!';
       } else if (/\b(month|this month|next month)\b/i.test(text)) {
         ack = 'Within the month, got it!';
       }
 
-      this.currentStep = ScriptStep.BEST_TIME_TO_REACH;
+      const nextStep = this.getNextUnansweredStep();
+      this.currentStep = nextStep;
       return {
         handled: true,
-        response: `${ack} Thank you so much for the information. May I know what is the best time for us to reach you at?`,
-        step: ScriptStep.BEST_TIME_TO_REACH,
+        response: `${ack} ${this.getQuestionPrompt(nextStep)}`,
+        step: nextStep,
       };
     }
 
@@ -1507,6 +1549,13 @@ export class ScriptEngine {
           response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'May I know what is the best time for us to reach you at?',
+        };
+      }
+      if (!hasTime) {
+        return {
+          handled: true,
+          response: 'Our advisor will share all project details with you. What time works best for them to call you?',
+          step: this.currentStep,
         };
       }
 
