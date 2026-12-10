@@ -2091,7 +2091,12 @@
         }
         const response = await originalFetch(resource, init);
         if (response.status === 401 && typeof resource === 'string' && resource.startsWith('/api/') && !resource.startsWith('/api/auth/')) {
-          showLoginModal('Session expired. Please sign in again.');
+          if (token) {
+            localStorage.removeItem('voice_admin_token');
+            showLoginModal('Session expired. Please sign in again.');
+          } else {
+            showLoginModal();
+          }
         }
         return response;
       };
@@ -2129,6 +2134,10 @@
 
     async function checkAuthSession() {
       let token = localStorage.getItem('voice_admin_token') || '';
+      if (!token) {
+        showLoginModal();
+        return false;
+      }
       try {
         const res = await authFetch('/api/auth/check');
         if (res.ok) {
@@ -2137,7 +2146,7 @@
           return true;
         } else {
           localStorage.removeItem('voice_admin_token');
-          showLoginModal('Session invalid. Please sign in with admin / mittalpalms2026');
+          showLoginModal('Session expired. Please sign in again.');
           return false;
         }
       } catch (err) {
@@ -2176,6 +2185,7 @@
           localStorage.setItem('voice_admin_token', data.token);
           localStorage.setItem('voice_admin_user', data.username || username);
           hideLoginModal(data.username || username);
+          connectLiveFeedSSE();
           loadData();
           if (typeof loadObjections === 'function') loadObjections();
         } else {
@@ -2254,7 +2264,9 @@
         if (previewBtn) previewBtn.innerHTML = '▶ Test Voice (Browser)';
       }
 
-      checkSarvamStatus();
+      if (localStorage.getItem('voice_admin_token')) {
+        checkSarvamStatus();
+      }
     }
 
     // =========================================================================
@@ -3239,8 +3251,10 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
-      // Connect to Live SSE stream immediately
-      connectLiveFeedSSE();
+      // Connect to Live SSE stream only when authenticated
+      if (localStorage.getItem('voice_admin_token')) {
+        connectLiveFeedSSE();
+      }
 
       const hash = window.location.hash.replace('#', '');
       if (hash && hash !== 'sim' && document.getElementById('view-' + hash)) {
