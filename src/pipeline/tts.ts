@@ -512,9 +512,9 @@ class MulawLruCache {
 export const telephonyLruCache = new MulawLruCache(500);
 
 export const TOP_25_PHRASES = [
-  "Hi, good morning! I'm Nisha Prasad, Property Advisor.",
-  "Hi, good afternoon! I'm Nisha Prasad, Property Advisor.",
-  "Hi, good evening! I'm Nisha Prasad, Property Advisor.",
+  "Hi, good morning! I'm Nisha Prasad, Property Advisor. Just wanted to know, are you currently looking for any investment options in Real Estate?",
+  "Hi, good afternoon! I'm Nisha Prasad, Property Advisor. Just wanted to know, are you currently looking for any investment options in Real Estate?",
+  "Hi, good evening! I'm Nisha Prasad, Property Advisor. Just wanted to know, are you currently looking for any investment options in Real Estate?",
   "Great to connect with you, Eric! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?",
   "That's wonderful! Are you looking for an apartment, plot or villas?",
   "Are you looking for an apartment, plot or villas?",

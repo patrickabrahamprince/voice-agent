@@ -25,7 +25,7 @@ This is a general real estate investment qualification call.
 
 SCRIPT CONVERSATION FLOW:
 1. GREETING (Handled automatically on call start):
-   "Hi, good evening! I'm Nisha Prasad, Property Advisor."
+   "Hi, good evening! I'm Nisha Prasad, Property Advisor. Just wanted to know, are you currently looking for any investment options in Real Estate?"
 
 2. AFTER CALLER RESPONDS:
    Reply: "Great to connect with you! Just wanted to know, are you currently looking for any investment options in Real Estate?"

@@ -208,7 +208,7 @@ export function getTimeOfDayGreeting(): string {
 
 export function getScriptGreeting(_fullName?: string): string {
   const tod = getTimeOfDayGreeting().toLowerCase();
-  return `Hi, ${tod}! I'm Nisha Prasad, Property Advisor, just wanted to know are you currently looking for any investment options in Real Estate?`;
+  return `Hi, ${tod}! I'm Nisha Prasad, Property Advisor. Just wanted to know, are you currently looking for any investment options in Real Estate?`;
 }
 
 export interface QualificationData {
