@@ -3017,7 +3017,6 @@
       const sid = activeStreamSid || currentLiveStreamSid;
       if (!sid) {
         await startSimulatedCall();
-        setTimeout(startMicrophone, 800);
         return;
       }
       toggleMicrophone();
@@ -3475,8 +3474,7 @@
         dispatchRecordedUtterance();
       } else {
         if (isPriyaSpeaking) {
-          // Do not interrupt while Nisha is speaking
-          return;
+          stopCurrentSpeech();
         }
         startMicrophone();
       }
@@ -4234,6 +4232,8 @@
           playBundledAudio(data.greetingAudioBase64, data.audioContentType, greeting);
         } else if (audioEnabled) {
           speakPriyaResponse(greeting);
+        } else {
+          resumeListeningIfReady();
         }
         loadData();
       } else {

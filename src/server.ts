@@ -1062,6 +1062,7 @@ app.post('/api/simulator/call', async (request: FastifyRequest<{ Body: { callerN
   session.setAgentVoice(voice);
 
   const greetingText = session.getInitialGreeting();
+  session.markGreetingPlayed();
 
   let greetingAudioBase64: string | undefined;
   let audioContentType: string | undefined;

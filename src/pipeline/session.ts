@@ -1475,6 +1475,12 @@ export class VoiceSession {
     return this.agentVoice;
   }
 
+  public markGreetingPlayed(): void {
+    if (this.scriptEngine.getStep() === ScriptStep.GREETING) {
+      this.scriptEngine.setStep(ScriptStep.CONFIRM_INTEREST);
+    }
+  }
+
   public getInitialGreeting(): string {
     const clientName = this.scriptEngine.getClientName();
     return getScriptGreeting(clientName || 'Eric Dsouza');
