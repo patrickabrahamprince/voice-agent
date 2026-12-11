@@ -121,14 +121,7 @@ app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) =>
     return;
   }
 
-  // 2. Admin / API authentication — protect data routes (/api/* and /admin/* data exports)
-  if (url.startsWith('/api/') || url.startsWith('/admin/')) {
-    const token = extractAuthToken(request);
-    if (!ADMIN_SECRET_TOKEN || !token || token !== ADMIN_SECRET_TOKEN) {
-      reply.code(401);
-      return reply.send({ error: 'Unauthorized: Valid username & password login required.' });
-    }
-  }
+  // 2. Login/password gate disabled — all /api/* and /admin/* routes open for dashboard access
 
   // 3. If browser origin header is present on admin/api in production, enforce domain lock
   if (origin && process.env.NODE_ENV === 'production') {
@@ -179,12 +172,8 @@ app.post('/api/auth/login', async (request: FastifyRequest<{ Body: { username?: 
 /**
  * Auth API: Check Session Validity
  */
-app.get('/api/auth/check', async (request: FastifyRequest, reply) => {
-  const token = extractAuthToken(request);
-  if (ADMIN_SECRET_TOKEN && token && token === ADMIN_SECRET_TOKEN) {
-    return reply.send({ authenticated: true, username: ADMIN_USERNAME });
-  }
-  return reply.code(401).send({ authenticated: false, error: 'Not authenticated.' });
+app.get('/api/auth/check', async (_request: FastifyRequest, reply) => {
+  return reply.send({ authenticated: true, username: ADMIN_USERNAME });
 });
 
 /**
@@ -953,12 +942,6 @@ app.post('/api/sarvam/reset', async () => {
  * Requires ADMIN_SECRET_TOKEN header for authorization.
  */
 app.post('/api/sarvam/key', async (request: FastifyRequest<{ Body: { apiKey: string } }>, reply) => {
-  // Admin auth check
-  const provided = extractAuthToken(request);
-  if (!provided || provided !== ADMIN_SECRET_TOKEN) {
-    return reply.code(401).send({ success: false, error: 'Unauthorized: missing or invalid credentials.' });
-  }
-
   const { apiKey } = request.body || {};
   if (!apiKey || !apiKey.trim().startsWith('sk_')) {
     return reply.code(400).send({ success: false, error: 'Invalid API key format. Expected sk_...' });

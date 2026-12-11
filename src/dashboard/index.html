@@ -2090,14 +2090,6 @@
           }
         }
         const response = await originalFetch(resource, init);
-        if (response.status === 401 && typeof resource === 'string' && resource.startsWith('/api/') && !resource.startsWith('/api/auth/')) {
-          if (token) {
-            localStorage.removeItem('voice_admin_token');
-            showLoginModal('Session expired. Please sign in again.');
-          } else {
-            showLoginModal();
-          }
-        }
         return response;
       };
     })();
@@ -2133,26 +2125,11 @@
     }
 
     async function checkAuthSession() {
-      let token = localStorage.getItem('voice_admin_token') || '';
-      if (!token) {
-        showLoginModal();
-        return false;
-      }
-      try {
-        const res = await authFetch('/api/auth/check');
-        if (res.ok) {
-          const data = await res.json();
-          hideLoginModal(data.username || 'admin');
-          return true;
-        } else {
-          localStorage.removeItem('voice_admin_token');
-          showLoginModal('Session expired. Please sign in again.');
-          return false;
-        }
-      } catch (err) {
-        hideLoginModal('admin');
-        return true;
-      }
+      const modal = document.getElementById('auth-modal');
+      if (modal) modal.style.display = 'none';
+      const userBadge = document.getElementById('auth-user-badge');
+      if (userBadge) userBadge.style.display = 'none';
+      return true;
     }
 
     async function handleLoginSubmit(event) {
@@ -2264,9 +2241,7 @@
         if (previewBtn) previewBtn.innerHTML = '▶ Test Voice (Browser)';
       }
 
-      if (localStorage.getItem('voice_admin_token')) {
-        checkSarvamStatus();
-      }
+      checkSarvamStatus();
     }
 
     // =========================================================================
@@ -3251,10 +3226,7 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
-      // Connect to Live SSE stream only when authenticated
-      if (localStorage.getItem('voice_admin_token')) {
-        connectLiveFeedSSE();
-      }
+      connectLiveFeedSSE();
 
       const hash = window.location.hash.replace('#', '');
       if (hash && hash !== 'sim' && document.getElementById('view-' + hash)) {
@@ -4532,9 +4504,7 @@
     });
 
     setInterval(() => {
-      if (localStorage.getItem('voice_admin_token')) {
-        loadData();
-      }
+      loadData();
     }, 4000);
 
     // AI Objections & Training Logic
