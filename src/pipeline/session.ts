@@ -634,7 +634,7 @@ export class VoiceSession {
     }
 
     // 3. Normal Speech Accumulation when agent is NOT speaking
-    const isSpeech = rms > 750;
+    const isSpeech = rms > 420;
 
     if (isSpeech) {
       this.clearDeadAirTimer();
@@ -642,13 +642,12 @@ export class VoiceSession {
       this.speechFramesCount++;
       this.pendingSpeechChunks.push(chunk);
 
-      // Accumulate audio once real speech persists for >80ms (4 frames)
-      if (this.speechFramesCount >= 4) {
+      // Accumulate audio once real speech persists for >60ms (3 frames)
+      if (this.speechFramesCount >= 3) {
         if (this.pendingSpeechChunks.length > 0) {
           this.inboundMulawChunks.push(...this.pendingSpeechChunks);
           this.pendingSpeechChunks = [];
         }
-        this.inboundMulawChunks.push(chunk);
       }
 
       if (this.silenceTimer) {
@@ -656,9 +655,9 @@ export class VoiceSession {
         this.silenceTimer = null;
       }
 
-      // Conversational silence debounce: 650-850ms ensures caller finishes their sentence without overlapping
+      // Conversational silence debounce: 480-650ms for snappy phone turn-taking
       const currentSpeechDuration = this.inboundMulawChunks.length / 8000;
-      const debounceMs = currentSpeechDuration > 1.2 ? 850 : (currentSpeechDuration > 0.5 ? 750 : 650);
+      const debounceMs = currentSpeechDuration > 1.2 ? 650 : (currentSpeechDuration > 0.5 ? 550 : 480);
 
       this.silenceTimer = setTimeout(async () => {
         if (this.isAgentSpeaking || this.isSynthesizingSpeech) {
@@ -757,16 +756,16 @@ export class VoiceSession {
         if (!this.telephonyWs || this.telephonyWs.readyState !== WebSocket.OPEN) return;
         if (speechSignal.aborted || this.activeAbortController?.signal.aborted) return;
 
+        const now = Date.now();
+        const chunkDurationMs = chunk.length / 8;
         if (!firstChunkDispatched) {
           firstChunkDispatched = true;
-          this.agentSpeakingStartedAt = Date.now();
+          this.agentSpeakingStartedAt = now;
+          this.agentSpeakingUntil = now + chunkDurationMs;
+        } else {
+          this.agentSpeakingUntil = Math.max(now, this.agentSpeakingUntil) + chunkDurationMs;
         }
-
-        const chunkDurationMs = chunk.length / 8;
-        const now = Date.now();
-        const currentEnd = Math.max(now, this.agentSpeakingUntil);
-        this.agentSpeakingUntil = currentEnd + chunkDurationMs;
-        this.postSpeechCooldownUntil = this.agentSpeakingUntil + 180; // 180ms echo cooldown allowing carrier buffer to flush cleanly
+        this.postSpeechCooldownUntil = this.agentSpeakingUntil + 80;
 
         this.inboundMulawChunks = [];
         this.pendingSpeechChunks = [];
@@ -803,10 +802,9 @@ export class VoiceSession {
         }
         const durationMs = mulawBuffer.length / 8;
         const now = Date.now();
-        const currentEnd = Math.max(now, this.agentSpeakingUntil);
         this.agentSpeakingStartedAt = now;
-        this.agentSpeakingUntil = currentEnd + durationMs;
-        this.postSpeechCooldownUntil = this.agentSpeakingUntil + 180; // 180ms echo cooldown allowing carrier buffer to flush cleanly
+        this.agentSpeakingUntil = now + durationMs;
+        this.postSpeechCooldownUntil = this.agentSpeakingUntil + 80;
 
         this.telephonyWs.send(
           JSON.stringify({
