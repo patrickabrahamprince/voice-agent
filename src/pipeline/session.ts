@@ -42,6 +42,7 @@ export class VoiceSession {
   private agentSpeakingUntil: number = 0;
   private postSpeechCooldownUntil: number = 0;
   private isSynthesizingSpeech: boolean = false;
+  private lastSpokenNormalized: string = '';
 
   private get isAgentSpeaking(): boolean {
     return Date.now() < this.agentSpeakingUntil || this.isSynthesizingSpeech;
@@ -696,6 +697,12 @@ export class VoiceSession {
     }
     const normalized = normalizeRealEstateText(rawText);
     if (!normalized.trim()) return;
+    const normKey = normalized.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
+    if (normKey && normKey === this.lastSpokenNormalized && Date.now() - this.agentSpeakingStartedAt < 4000) {
+      console.log('[Session] Deduplicated repeat TTS within 4s window.');
+      return;
+    }
+    this.lastSpokenNormalized = normKey;
 
     this.currentContextId = crypto.randomUUID();
     this.isSynthesizingSpeech = true;
@@ -1098,32 +1105,18 @@ export class VoiceSession {
             : token;
           sentenceBuffer += tokenToAdd;
           fullResponse += tokenToAdd;
-
-          if (isNaturalSentenceBoundary(sentenceBuffer)) {
-            const cleanSentence = sentenceBuffer.replace(/\[TRANSFER_TO_HUMAN\]/gi, '').trim();
-            if (cleanSentence.length > 0) {
-              await this.speakText(cleanSentence);
-            }
-            sentenceBuffer = '';
-          }
-        }
-
-        const cleanRemaining = sentenceBuffer.replace(/\[TRANSFER_TO_HUMAN\]/gi, '').trim();
-        if (cleanRemaining.length > 0 && !abortSignal.aborted) {
-          await this.speakText(cleanRemaining);
         }
 
         const isTransfer = fullResponse.includes('[TRANSFER_TO_HUMAN]');
         let cleanResponse = fullResponse.replace(/\[TRANSFER_TO_HUMAN\]/gi, '').trim();
 
-        if (cleanResponse) {
-          // If LLM did not re-ask the step question, speak it explicitly to maintain script progression
+        if (cleanResponse && !abortSignal.aborted) {
           const lowerResp = cleanResponse.toLowerCase();
           const lowerQ = currentQuestion.toLowerCase().slice(0, 20);
           if (!lowerResp.includes(lowerQ) && !isTransfer) {
             cleanResponse = `${cleanResponse} ${currentQuestion}`;
-            await this.speakText(currentQuestion);
           }
+          await this.speakText(cleanResponse);
           this.conversationHistory.push({ role: 'assistant', content: cleanResponse });
           this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${cleanResponse}`);
         }

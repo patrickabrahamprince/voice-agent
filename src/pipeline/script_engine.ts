@@ -298,6 +298,8 @@ export function normalizeBudgetSpeech(text: string): string {
   const words: Record<string, string> = {
     'one point five': '1.5',
     'two point five': '2.5',
+    'seventy five': '75',
+    'twenty five': '25',
     'one': '1',
     'two': '2',
     'three': '3',
@@ -308,6 +310,16 @@ export function normalizeBudgetSpeech(text: string): string {
     'eight': '8',
     'nine': '9',
     'ten': '10',
+    'fifteen': '15',
+    'twenty': '20',
+    'thirty': '30',
+    'forty': '40',
+    'fifty': '50',
+    'sixty': '60',
+    'seventy': '70',
+    'eighty': '80',
+    'ninety': '90',
+    'hundred': '100',
   };
   for (const [k, v] of Object.entries(words)) {
     t = t.replace(new RegExp(`\\b${k}\\b`, 'g'), v);
@@ -369,6 +381,7 @@ export function repairRealEstateStt(rawText: string): string {
   );
 
   // 4.5 Phonetic mishearings for property type, BHK, purpose, budget & city
+  text = text.replace(/\b(para\s*villa|paravilla)\b/gi, 'a villa');
   text = text.replace(/\ba\s+part\s+meant\b/gi, 'apartment');
   text = text.replace(/\bto\s+be\s+ache\b/gi, '2 BHK');
   text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
@@ -514,7 +527,7 @@ export class ScriptEngine {
     }
 
     if (!this.data.bedrooms || allowOverwrite) {
-      const bhkRangeMatch = normalized.match(/\b(\d+)\s*(?:to|-|–|and)\s*(\d+)\s*bhk\b/i);
+      const bhkRangeMatch = normalized.match(/\b(\d+)\s*(?:to|-|–|and)\s*(\d+)\s*(?:bhk|bed(?:room)?s?)\b/i);
       const bhkMatch = normalized.match(/\b(\d+\s*bhk|\d+\s*bed(?:room)?s?|studio)\b/i);
       if (bhkRangeMatch) {
         this.data.bedrooms = `${bhkRangeMatch[1]}-${bhkRangeMatch[2]} BHK`;
@@ -607,13 +620,14 @@ export class ScriptEngine {
   }
 
   private getNextUnansweredStep(): ScriptStep {
+    const isPlotOnly = /\b(plot|land)\b/i.test(this.data.propertyType || '') && !/\b(apartment|villa)\b/i.test(this.data.propertyType || '');
     if (!this.data.propertyType) return ScriptStep.Q1_PROPERTY_TYPE;
-    if (!this.data.bedrooms && !/plot|land/i.test(this.data.propertyType || '')) return ScriptStep.Q2_BEDROOMS;
+    if (!this.data.bedrooms && !isPlotOnly) return ScriptStep.Q2_BEDROOMS;
     if (!this.data.sizeInMind) return ScriptStep.Q3_SIZE;
     if (!this.data.purpose) return ScriptStep.Q4_PURPOSE;
     if (!this.data.budget) return ScriptStep.Q5_BUDGET;
     if (!this.data.preferredLocation) return ScriptStep.Q6_LOCATION;
-    if (!this.data.constructionStatus) return ScriptStep.Q7_CONSTRUCTION_STATUS;
+    if (!this.data.constructionStatus && !isPlotOnly) return ScriptStep.Q7_CONSTRUCTION_STATUS;
     if (!this.data.bookingTimeline) return ScriptStep.Q8_BOOKING_TIMELINE;
     if (!this.data.bestTimeToReach) return ScriptStep.BEST_TIME_TO_REACH;
     return ScriptStep.COMPLETED;
@@ -801,6 +815,60 @@ export class ScriptEngine {
         handled: true,
         intent: 'CORRECTION',
         response: `Sorry about that, let me correct it - ${this.getRepeatPromptForCurrentStep()}`,
+        step: this.currentStep,
+      };
+    }
+
+    // A4. COMPLAINT / META-COMMENT INTENT ("you did not ask me for my location", "why are you asking ready to move for plot?")
+    if (/\b(why are you asking|you did not ask|you didn't ask|you keep asking|you're not asking|you forgot|when it's a plot,?\s*how does it matter|when you're telling me it's a plot)\b/i.test(raw)) {
+      if (/\b(location|where)\b/i.test(text)) {
+        this.currentStep = ScriptStep.Q6_LOCATION;
+        return {
+          handled: true,
+          intent: 'COMPLAINT_META',
+          response: "You're right, sorry - which location do you prefer?",
+          step: ScriptStep.Q6_LOCATION,
+        };
+      }
+      if (/\b(plot|ready to move|under construction|how does it matter|construction)\b/i.test(text)) {
+        if (/\bplot\b/i.test(text)) {
+          this.data.propertyType = 'Plot';
+        }
+        this.currentStep = ScriptStep.Q6_LOCATION;
+        return finalize({
+          handled: true,
+          intent: 'COMPLAINT_META',
+          response: `You're right, for a plot that doesn't apply - let's skip that. ${this.getQuestionPrompt(ScriptStep.Q6_LOCATION)}`,
+          step: ScriptStep.Q6_LOCATION,
+        });
+      }
+      return {
+        handled: true,
+        intent: 'COMPLAINT_META',
+        response: `You're right, sorry about that - ${this.getRepeatPromptForCurrentStep()}`,
+        step: this.currentStep,
+      };
+    }
+
+    // A5. EXPLAIN / HELP INTENT ("can you help me understand everything?", "give me options for a villa")
+    if (/\b(help me understand|explain|tell me more|give me.*options?|what are.*options|what.*mean|how does.*work)\b/i.test(text)) {
+      const optProp = text.match(/\b(villa|villas|apartment|apartments|flat|flats|plot|plots)\b/i);
+      if (optProp) {
+        const pNorm = /villa/i.test(optProp[1]) ? 'Villa' : /plot/i.test(optProp[1]) ? 'Plot' : 'Apartment';
+        this.data.propertyType = pNorm;
+        const nextStep = this.getNextUnansweredStep();
+        this.currentStep = nextStep;
+        return finalize({
+          handled: true,
+          intent: 'EXPLAIN_CHOICE',
+          response: `${pNorm}, wonderful choice! ${this.getQuestionPrompt(nextStep)}`,
+          step: nextStep,
+        });
+      }
+      return {
+        handled: true,
+        intent: 'EXPLAIN',
+        response: 'Apartment is ready flat to live in, Plot is land you build on later, Villa is independent house with more space. Which of those sounds closer to what you want - apartment, plot, or villa?',
         step: this.currentStep,
       };
     }
@@ -1357,9 +1425,12 @@ export class ScriptEngine {
         this.clarificationRetriesOnStep = 0;
         const nextStep = this.getNextUnansweredStep();
         this.currentStep = nextStep;
+        const bedAck = this.data.bedrooms.includes('-')
+          ? `${this.data.bedrooms.replace('-', ' to ').replace(/\s*bhk/i, ' bedrooms')}, got it!`
+          : `${this.data.bedrooms}, noted!`;
         return {
           handled: true,
-          response: `Got it, noted! ${this.getQuestionPrompt(nextStep)}`,
+          response: `${bedAck} ${this.getQuestionPrompt(nextStep)}`,
           step: nextStep,
           shouldClose: nextStep === ScriptStep.COMPLETED,
         };
@@ -1403,25 +1474,21 @@ export class ScriptEngine {
       }
 
       this.clarificationRetriesOnStep = 0;
+      const bhkRange = raw.match(/\b(\d+)\s*(?:to|-|–|and)\s*(\d+)\s*(?:bhk|bed(?:room)?s?)\b/i);
       const bhkCleanMatch = raw.match(/\b(\d+)\s*bhk\b/i) || raw.match(/\b(\d+)\s*bed/i);
-      if (bhkCleanMatch) {
+      let ack = 'Flexible on bedrooms.';
+      if (bhkRange) {
+        this.data.bedrooms = `${bhkRange[1]}-${bhkRange[2]} BHK`;
+        ack = `${bhkRange[1]} to ${bhkRange[2]} bedrooms, got it!`;
+      } else if (bhkCleanMatch) {
         this.data.bedrooms = `${bhkCleanMatch[1]} BHK`;
+        ack = `${this.data.bedrooms}, noted.`;
       } else if (/\bstudio\b/i.test(text)) {
         this.data.bedrooms = '1 BHK';
-      } else if (/\b(any|flexible|anything|nothing in mind|no preference)\b/i.test(text)) {
-        this.data.bedrooms = 'Flexible';
+        ack = '1 BHK, noted.';
       } else {
         this.data.bedrooms = 'Flexible';
-      }
-      let ack = this.data.bedrooms === 'Flexible' ? 'Flexible on bedrooms.' : `${this.data.bedrooms}, noted.`;
-      if (/\b4\s*bhk\b/i.test(this.data.bedrooms)) {
-        ack = '4 BHK, noted.';
-      } else if (/\b3\s*bhk\b/i.test(this.data.bedrooms)) {
-        ack = '3 BHK, noted.';
-      } else if (/\b2\s*bhk\b/i.test(this.data.bedrooms)) {
-        ack = '2 BHK, noted.';
-      } else if (/\b1\s*bhk\b/i.test(this.data.bedrooms)) {
-        ack = '1 BHK, noted.';
+        ack = 'Flexible on bedrooms.';
       }
 
       this.currentStep = ScriptStep.Q3_SIZE;
