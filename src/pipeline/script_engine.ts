@@ -208,7 +208,7 @@ export function getTimeOfDayGreeting(): string {
 
 export function getScriptGreeting(_fullName?: string): string {
   const tod = getTimeOfDayGreeting().toLowerCase();
-  return `Hi, ${tod}! I'm Nisha Prasad, Property Advisor.`;
+  return `Hi, ${tod}! I'm Nisha Prasad, Property Advisor, just wanted to know are you currently looking for any investment options in Real Estate?`;
 }
 
 export interface QualificationData {
@@ -749,7 +749,7 @@ export class ScriptEngine {
 
     // B. WRONG NUMBER / NOT THE PERSON
     const hasIntroducedNameAtGreeting = this.currentStep === ScriptStep.GREETING && /\b(?:this is|i am|im|i'm|my name is)\s+([a-zA-Z]+)\b/i.test(raw);
-    if (!hasIntroducedNameAtGreeting && (/\b(wrong number|you.*wrong)\b/i.test(text) || (this.currentStep > ScriptStep.GREETING && /\b(not eric|who is this|who are you)\b/i.test(text)))) {
+    if (!hasIntroducedNameAtGreeting && (/\b(wrong number|you.*wrong)\b/i.test(text) || (this.currentStep > ScriptStep.GREETING && /\b(not eric)\b/i.test(text)))) {
       this.currentStep = ScriptStep.COMPLETED;
       return finalize({
         handled: true,
@@ -758,6 +758,13 @@ export class ScriptEngine {
         step: ScriptStep.COMPLETED,
         shouldClose: true,
       });
+    }
+    if (this.currentStep === ScriptStep.CONFIRM_INTEREST && /\b(who is this|who are you|who is calling|who's calling)\b/i.test(text)) {
+      return {
+        handled: true,
+        response: 'I am Nisha Prasad, Property Advisor, calling regarding real estate investment options. Are you currently looking for any investment options in Real Estate?',
+        step: ScriptStep.CONFIRM_INTEREST,
+      };
     }
 
     // C. TRANSFER / HUMAN NOW (exclude callback requests like "call me" / "your agent can give me a call")

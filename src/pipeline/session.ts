@@ -1488,6 +1488,9 @@ export class VoiceSession {
       this.greetingTimer = null;
     }
     const greeting = greetingText || this.getInitialGreeting();
+    if (this.scriptEngine.getStep() === ScriptStep.GREETING) {
+      this.scriptEngine.setStep(ScriptStep.CONFIRM_INTEREST);
+    }
     this.greetingStartedAt = Date.now();
     console.log(`[Session] Playing initial greeting (${Date.now() - this.startEventTime}ms after start): "${greeting}"`);
     await this.speakText(greeting);
