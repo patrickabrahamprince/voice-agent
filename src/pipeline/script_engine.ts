@@ -15,13 +15,14 @@ export interface LocationEntry {
 
 export const LOCATION_MAP: LocationEntry[] = [
   // NORTH
-  { canonical: 'Hebbal', zone: 'North Bangalore', variants: ['hebbal', 'hebal', 'hebbala'] },
-  { canonical: 'Yelahanka', zone: 'North Bangalore', variants: ['yelahanka', 'yelahaka', 'yelanka', 'yalahanka'] },
+  { canonical: 'Hebbal', zone: 'North Bangalore', variants: ['hebbal', 'hebal', 'hebbala', 'hebbalu'] },
+  { canonical: 'Yelahanka', zone: 'North Bangalore', variants: ['yelahanka', 'yelahaka', 'yelanka', 'yalahanka', 'yelhanka'] },
   { canonical: 'Devanahalli', zone: 'North Bangalore', variants: ['devanahalli', 'devanahali', 'devanhalli', 'airport road'] },
-  { canonical: 'Thanisandra', zone: 'North Bangalore', variants: ['thanisandra', 'tanisandra', 'thani sandra', 'tani sandra', 'tani chandra', 'thani chandra', 'tanisandra road', 'thanisandra road'] },
-  { canonical: 'Jakkur', zone: 'North Bangalore', variants: ['jakkur'] },
-  { canonical: 'Hennur', zone: 'North Bangalore', variants: ['hennur road', 'hennur bande', 'hennur', 'henur'] },
+  { canonical: 'Thanisandra', zone: 'North Bangalore', variants: ['thanisandra', 'tanisandra', 'thani sandra', 'tani sandra', 'tani chandra', 'thani chandra', 'tamil sandra', 'tamil chandra', 'thanni sandra', 'tony sandra', 'tanisandra road', 'thanisandra road'] },
+  { canonical: 'Jakkur', zone: 'North Bangalore', variants: ['jakkur', 'jakur', 'jakkuru', 'jacoor'] },
+  { canonical: 'Hennur', zone: 'North Bangalore', variants: ['hennur road', 'hennur bande', 'hennur', 'henur', 'hennuru', 'henoor'] },
   { canonical: 'Kothanur', zone: 'North Bangalore', variants: ['kothanur'] },
+  { canonical: 'Amruthahalli', zone: 'North Bangalore', variants: ['amruthahalli', 'amrutahalli', 'amrutha halli', 'amruta halli', 'amrutalli', 'amroothahalli'] },
   { canonical: 'Horamavu', zone: 'North Bangalore', variants: ['horamavu'] },
   { canonical: 'Manyata Tech Park', zone: 'North Bangalore', variants: ['manyata tech park', 'manyata', 'manyatha'] },
   { canonical: 'Bagalur', zone: 'North Bangalore', variants: ['bagalur'] },
@@ -381,6 +382,9 @@ export function repairRealEstateStt(rawText: string): string {
   );
 
   // 4.5 Phonetic mishearings for property type, BHK, purpose, budget & city
+  text = text.replace(/\b(?:tamil(?:\s*nadu)?|tani|thani|thanni|tony|dani)\s*(?:sandra|chandra|sandhra|sandara)\b/gi, 'Thanisandra');
+  text = text.replace(/\bsq\.?\s*ft\.?/gi, 'sq ft');
+  text = text.replace(/\bsq\.?\s*yd\.?/gi, 'sq yd');
   text = text.replace(/\b(para\s*villa|paravilla)\b/gi, 'a villa');
   text = text.replace(/\ba\s+part\s+meant\b/gi, 'apartment');
   text = text.replace(/\bto\s+be\s+ache\b/gi, '2 BHK');
@@ -539,8 +543,8 @@ export class ScriptEngine {
     }
 
     if (!this.data.sizeInMind || allowOverwrite) {
-      const sizeRangeMatch = normalized.match(/\b(\d+[\d,]*)\s*(?:to|-|–|and)\s*(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|sq\s*yd|sqyd|feet)\b/i);
-      const sizeMatch = normalized.match(/\b(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|sq\s*yd|sqyd)\b/i);
+      const sizeRangeMatch = normalized.match(/\b(\d+[\d,]*)\s*(?:to|-|–|and)\s*(\d+[\d,]*)\s*(sq\.?\s*ft\.?|sqft|sft|square\s*feet|sq\.?\s*yd\.?|sqyd|feet)\b/i);
+      const sizeMatch = normalized.match(/\b(\d+[\d,]*)\s*(sq\.?\s*ft\.?|sqft|sft|square\s*feet|sq\.?\s*yd\.?|sqyd)\b/i);
       if (sizeRangeMatch) {
         const unit = /yd/i.test(sizeRangeMatch[3]) ? 'sq yd' : 'sq ft';
         this.data.sizeInMind = `${sizeRangeMatch[1].replace(/,/g, '')}-${sizeRangeMatch[2].replace(/,/g, '')} ${unit}`;
@@ -972,9 +976,9 @@ export class ScriptEngine {
       };
     }
 
-    // K. LANGUAGE SWITCH
-    const langMatch = text.match(/\b(hindi|kannada|tamil|telugu|malayalam)\b/i);
-    if (langMatch && /\b(speak|talk|bolo|know|only|in)\b/i.test(text)) {
+    // K. LANGUAGE SWITCH (ignore locality mishearings like "Tamil Sandra")
+    const langMatch = text.match(/\b(hindi|kannada|tamil|telugu|malayalam)\b(?!\s*(?:sandra|chandra|halli|pur|nagar|road|layout))/i);
+    if (langMatch && (/\b(speak|talk|bolo|know|switch|continue|reply|respond)\b/i.test(text) || /\b(?:hindi|kannada|tamil|telugu|malayalam)\s+(?:only|please)\b/i.test(text))) {
       const lang = langMatch[1].charAt(0).toUpperCase() + langMatch[1].slice(1).toLowerCase();
       return {
         handled: true,
@@ -1192,24 +1196,18 @@ export class ScriptEngine {
 
       this.data.isLooking = true;
 
-      // Check if user already jumped ahead to mention property type or bedrooms
-      if (text.includes('apartment') || text.includes('flat')) {
-        this.data.propertyType = 'Apartment';
-        if (/\b(\d+\s*bhk|\d+\s*bed)\b/i.test(text)) {
-          const bhkCleanMatch = raw.match(/\b(\d+)\s*bhk\b/i);
-      this.data.bedrooms = bhkCleanMatch ? `${bhkCleanMatch[1]} BHK` : raw;
-          this.currentStep = ScriptStep.Q3_SIZE;
-          return {
-            handled: true,
-            response: 'An apartment, wonderful! Any particular size in mind?',
-            step: ScriptStep.Q3_SIZE,
-          };
-        }
-        this.currentStep = ScriptStep.Q2_BEDROOMS;
+      // Extract all upfront entities (e.g., "I'm looking for a 3 BHK, around 1,800 sq. ft. in Thanisandra")
+      const extractedCount = this.extractInlineEntities(raw);
+      if (extractedCount >= 2 || (extractedCount >= 1 && this.data.propertyType)) {
+        this.clarificationRetriesOnStep = 0;
+        const nextStep = this.getNextUnansweredStep();
+        this.currentStep = nextStep;
+        const ackParts = [this.data.bedrooms || this.data.propertyType, this.data.sizeInMind, this.data.preferredLocation, this.data.budget].filter(Boolean);
         return {
           handled: true,
-          response: 'An apartment, wonderful choice! How many bedrooms are you looking for?',
-          step: ScriptStep.Q2_BEDROOMS,
+          response: `${ackParts.join(', ')}, got it. ${this.getQuestionPrompt(nextStep)}`,
+          step: nextStep,
+          shouldClose: nextStep === ScriptStep.COMPLETED,
         };
       }
 
@@ -1427,7 +1425,7 @@ export class ScriptEngine {
         this.currentStep = nextStep;
         const bedAck = this.data.bedrooms.includes('-')
           ? `${this.data.bedrooms.replace('-', ' to ').replace(/\s*bhk/i, ' bedrooms')}, got it!`
-          : `${this.data.bedrooms}, noted!`;
+          : `${[this.data.bedrooms, this.data.sizeInMind, this.data.preferredLocation, this.data.budget].filter(Boolean).join(', ')}, got it!`;
         return {
           handled: true,
           response: `${bedAck} ${this.getQuestionPrompt(nextStep)}`,
