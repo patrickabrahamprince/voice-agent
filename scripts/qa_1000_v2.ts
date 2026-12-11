@@ -482,6 +482,11 @@ let nextId = 1;
 }
 
 // Run all 1000
+// === AUTO-GENERATED FAILURES ===
+// Auto-captured from Call #902 (PARROT_PROFANITY): "1.2 CM bro are you fucking mad"
+// Auto-captured from Call #902 (ANGER_IGNORED): "1.2 CM bro are you fucking mad"
+// Auto-captured from Call #902 (STT_NOT_NORMALIZED): "1.2 CM bro are you fucking mad"
+
 const catStats: Record<string, { pass: number; total: number }> = {};
 const failures: Array<{ id: number; category: string; reason: string }> = [];
 

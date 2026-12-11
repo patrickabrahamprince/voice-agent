@@ -18,7 +18,7 @@ export const LOCATION_MAP: LocationEntry[] = [
   { canonical: 'Hebbal', zone: 'North Bangalore', variants: ['hebbal', 'hebal', 'hebbala'] },
   { canonical: 'Yelahanka', zone: 'North Bangalore', variants: ['yelahanka', 'yelahaka', 'yelanka', 'yalahanka'] },
   { canonical: 'Devanahalli', zone: 'North Bangalore', variants: ['devanahalli', 'devanahali', 'devanhalli', 'airport road'] },
-  { canonical: 'Thanisandra', zone: 'North Bangalore', variants: ['thanisandra', 'tanisandra'] },
+  { canonical: 'Thanisandra', zone: 'North Bangalore', variants: ['thanisandra', 'tanisandra', 'thani sandra', 'tani sandra', 'tani chandra', 'thani chandra', 'tanisandra road', 'thanisandra road'] },
   { canonical: 'Jakkur', zone: 'North Bangalore', variants: ['jakkur'] },
   { canonical: 'Hennur', zone: 'North Bangalore', variants: ['hennur road', 'hennur bande', 'hennur', 'henur'] },
   { canonical: 'Kothanur', zone: 'North Bangalore', variants: ['kothanur'] },
@@ -139,7 +139,7 @@ export function normalizeLocation(raw: string): { canonical: string; zone: strin
   const searchIn = [rawLower, cleaned];
   for (const hay of searchIn) {
     for (const { entry, variant } of pairs) {
-      if (entry.canonical === 'Anywhere in Bangalore' && matched.length > 0) continue;
+      if (entry.canonical === 'Anywhere in Bangalore' && (matched.length > 0 || /\banywhere\s+near\b/i.test(hay))) continue;
       const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const re = new RegExp(`\\b${escaped}\\b`, 'i');
       const m = re.exec(hay);
@@ -154,6 +154,11 @@ export function normalizeLocation(raw: string): { canonical: string; zone: strin
       }
     }
     if (matched.length > 0) break;
+  }
+
+  // Fuzzy Thanisandra STT variants ("tani chandra", "tani sandra", "thani chandra")
+  if (!matched.some(x => x.canonical === 'Thanisandra') && /\bt[h]?ani\s*(?:sandra|chandra)\b/i.test(rawLower)) {
+    matched.push({ canonical: 'Thanisandra', zone: 'North Bangalore', index: rawLower.search(/\bt[h]?ani\s*(?:sandra|chandra)\b/i) });
   }
 
   // Filter out generic "Anywhere in Bangalore" if a specific zone/locality was matched (e.g. "anywhere around North Bangalore")
@@ -307,9 +312,9 @@ export function normalizeBudgetSpeech(text: string): string {
   for (const [k, v] of Object.entries(words)) {
     t = t.replace(new RegExp(`\\b${k}\\b`, 'g'), v);
   }
-  // STT hears Cr as CM / see em / car
+  // STT hears Cr as CM / see em / car / share
   t = t.replace(/(\d+(?:\.\d+)?)\s*(?:cm|c\.m\.|see em|see-em)\b/gi, '$1 crore');
-  t = t.replace(/(\d+(?:\.\d+)?)\s*car\b/gi, '$1 crore');
+  t = t.replace(/(\d+(?:\.\d+)?)\s*(?:car|share)\b/gi, '$1 crore');
   // Handle "to" ONLY when it means "two" before money units
   t = t.replace(/\bto\s+(crore|lakh|cross|crose|kross|karod|cm)\b/g, '2 $1');
   // crore mis-hearings
@@ -489,29 +494,45 @@ export class ScriptEngine {
     let count = 0;
 
     if (!this.data.propertyType || allowOverwrite) {
-      if (/\b(plot|plots|plotting|land)\b/i.test(lower)) {
+      const hasPlot = /\b(plot|plots|plotting|land)\b/i.test(lower);
+      const hasVilla = /\b(villa|villas)\b/i.test(lower);
+      const hasApt = /\b(apartment|apartments|flat|flats|\d+\s*bhk)\b/i.test(lower);
+      const multiTypes = [hasPlot ? 'Plot' : null, hasApt ? 'Apartment' : null, hasVilla ? 'Villa' : null].filter(Boolean) as string[];
+      if (multiTypes.length >= 2) {
+        this.data.propertyType = multiTypes.join(' / ');
+        count++;
+      } else if (hasPlot) {
         this.data.propertyType = 'Plot';
         count++;
-      } else if (/\b(villa|villas)\b/i.test(lower)) {
+      } else if (hasVilla) {
         this.data.propertyType = 'Villa';
         count++;
-      } else if (/\b(apartment|apartments|flat|flats|\d+\s*bhk)\b/i.test(lower)) {
+      } else if (hasApt) {
         this.data.propertyType = 'Apartment';
         count++;
       }
     }
 
     if (!this.data.bedrooms || allowOverwrite) {
+      const bhkRangeMatch = normalized.match(/\b(\d+)\s*(?:to|-|–|and)\s*(\d+)\s*bhk\b/i);
       const bhkMatch = normalized.match(/\b(\d+\s*bhk|\d+\s*bed(?:room)?s?|studio)\b/i);
-      if (bhkMatch && bhkMatch[1]) {
+      if (bhkRangeMatch) {
+        this.data.bedrooms = `${bhkRangeMatch[1]}-${bhkRangeMatch[2]} BHK`;
+        count++;
+      } else if (bhkMatch && bhkMatch[1]) {
         this.data.bedrooms = bhkMatch[1].trim();
         count++;
       }
     }
 
-    if (!this.data.sizeInMind) {
+    if (!this.data.sizeInMind || allowOverwrite) {
+      const sizeRangeMatch = normalized.match(/\b(\d+[\d,]*)\s*(?:to|-|–|and)\s*(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|sq\s*yd|sqyd|feet)\b/i);
       const sizeMatch = normalized.match(/\b(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|sq\s*yd|sqyd)\b/i);
-      if (sizeMatch && sizeMatch[1]) {
+      if (sizeRangeMatch) {
+        const unit = /yd/i.test(sizeRangeMatch[3]) ? 'sq yd' : 'sq ft';
+        this.data.sizeInMind = `${sizeRangeMatch[1].replace(/,/g, '')}-${sizeRangeMatch[2].replace(/,/g, '')} ${unit}`;
+        count++;
+      } else if (sizeMatch && sizeMatch[1]) {
         const unit = /yd/i.test(sizeMatch[2]) ? 'sq yd' : 'sq ft';
         this.data.sizeInMind = `${sizeMatch[1].replace(/,/g, '')} ${unit}`;
         count++;
@@ -528,10 +549,10 @@ export class ScriptEngine {
       }
     }
 
-    if (!this.data.budget) {
+    if (!this.data.budget || allowOverwrite) {
       const rangeMatch = normalized.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*(crore|lakh)/i);
       if (rangeMatch) {
-        this.data.budget = `${rangeMatch[1]} to ${rangeMatch[2]} ${rangeMatch[3].toLowerCase() === 'crore' ? 'Crore' : 'Lakhs'}`;
+        this.data.budget = `${rangeMatch[1]}-${rangeMatch[2]} ${rangeMatch[3].toLowerCase() === 'crore' ? 'Crore' : 'Lakhs'}`;
         count++;
       } else {
         const budgetMatches = [...normalized.matchAll(/(\d+(\.\d+)?)\s*(crore|lakh)/gi)];
@@ -553,7 +574,10 @@ export class ScriptEngine {
       const locInfo = normalizeLocation(normalized);
       const locMatch = normalized.match(/\b(?:in|at|around|near)\s+([a-zA-Z]+(?:\s+[a-zA-Z]+)?)(?=\s+(?:under|below|around|upto|up to|for|with|budget|ready|\d)|$)/i);
       if (locInfo.canonical) {
-        this.data.preferredLocation = locInfo.canonical;
+        const hasExplicitZone = new RegExp(`\\b${locInfo.zone}\\b`, 'i').test(normalized);
+        this.data.preferredLocation = hasExplicitZone && locInfo.canonical !== locInfo.zone && locInfo.zone !== 'Bangalore' && locInfo.zone !== 'Open to locations'
+          ? `${locInfo.canonical}, ${locInfo.zone}`
+          : locInfo.canonical;
         count++;
       } else if (locMatch && locMatch[1] && !/^(apartment|flat|villa|plot|real estate|mind|size|investment)$/i.test(locMatch[1].trim())) {
         this.data.preferredLocation = locMatch[1].trim();
@@ -680,18 +704,7 @@ export class ScriptEngine {
       this.extractInlineEntities(raw);
     }
 
-    // Slot correction handler ("No, I meant 3 BHK not 2 BHK")
-    if (/\b(no,?\s*i\s*meant|i\s*meant|actually,?\s*make\s*it|change\s+to)\b/i.test(text) && this.currentStep >= ScriptStep.Q2_BEDROOMS && this.currentStep <= ScriptStep.BEST_TIME_TO_REACH) {
-      const updated = this.extractInlineEntities(raw, true);
-      if (updated > 0) {
-        return {
-          handled: true,
-          intent: 'CORRECTION',
-          response: `Updated! ${this.getRepeatPromptForCurrentStep()}`,
-          step: this.currentStep,
-        };
-      }
-    }
+    // Slot correction handler moved right after STOP/ANGER below — keep legacy slot-only check disabled here so A3 handles all corrections uniformly.
 
     // === FULL INTENT LAYER (runs BEFORE slot-filling on EVERY turn; Intent always wins) ===
 
@@ -743,6 +756,51 @@ export class ScriptEngine {
         handled: true,
         intent: 'ANGER_APOLOGY',
         response: `I'm really sorry about that - let me get this right. ${this.getRepeatPromptForCurrentStep()}`,
+        step: this.currentStep,
+      };
+    }
+
+    // A3. CORRECTION INTENT ("no, i said...", "no, i shared...", "no, i told...", "no, i meant...")
+    const isExplicitCorrection = /^\s*(?:no+|no,|nah|actually|arre|sorry)\b.*?\b(?:i said|i told|i shared|i meant|i was saying)\b/i.test(raw) ||
+      /\b(?:no,?\s*(?:i said|i told|i shared|i meant|i was saying)|actually,?\s*make\s*it|change\s+to)\b/i.test(raw);
+    if (isExplicitCorrection && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.BEST_TIME_TO_REACH) {
+      const afterPhrase = raw.replace(/^.*?\b(?:i said|i told|i shared|i meant|i was saying|actually,?\s*make\s*it|change\s+to)\b[,:\s]*/i, '').trim() || raw;
+      const prevSize = this.data.sizeInMind;
+      const prevLoc = this.data.preferredLocation;
+      const prevBudget = this.data.budget;
+      const prevBed = this.data.bedrooms;
+      const prevProp = this.data.propertyType;
+      const prevPurpose = this.data.purpose;
+
+      const updated = this.extractInlineEntities(afterPhrase, true);
+      if (updated > 0) {
+        let correctedDisplay = '';
+        if (this.data.sizeInMind && this.data.sizeInMind !== prevSize) {
+          correctedDisplay = this.data.sizeInMind.replace('-', ' to ');
+        } else if (this.data.preferredLocation && this.data.preferredLocation !== prevLoc) {
+          correctedDisplay = this.data.preferredLocation;
+        } else if (this.data.budget && this.data.budget !== prevBudget) {
+          correctedDisplay = this.data.budget.replace('-', ' to ');
+        } else if (this.data.bedrooms && this.data.bedrooms !== prevBed) {
+          correctedDisplay = this.data.bedrooms.replace('-', ' to ');
+        } else if (this.data.propertyType && this.data.propertyType !== prevProp) {
+          correctedDisplay = this.data.propertyType;
+        } else if (this.data.purpose && this.data.purpose !== prevPurpose) {
+          correctedDisplay = this.data.purpose;
+        } else {
+          correctedDisplay = this.data.preferredLocation || this.data.sizeInMind || this.data.budget || this.data.bedrooms || this.data.propertyType || 'that';
+        }
+        return {
+          handled: true,
+          intent: 'CORRECTION',
+          response: `Sorry - ${correctedDisplay}, got it. Is that right?`,
+          step: this.currentStep,
+        };
+      }
+      return {
+        handled: true,
+        intent: 'CORRECTION',
+        response: `Sorry about that, let me correct it - ${this.getRepeatPromptForCurrentStep()}`,
         step: this.currentStep,
       };
     }
@@ -1168,6 +1226,30 @@ export class ScriptEngine {
         };
       }
 
+      // Handle "not sure... anything between a plot and an apartment" / multi-type before single-type extraction
+      const hasPlot = /\b(plot|plots|plotting|land)\b/i.test(text);
+      const hasVilla = /\b(villa|villas)\b/i.test(text);
+      const hasApt = /\b(apartment|apartments|flat|flats)\b/i.test(text);
+      const multiTypes = [hasPlot ? 'Plot' : null, hasApt ? 'Apartment' : null, hasVilla ? 'Villa' : null].filter(Boolean) as string[];
+      if (multiTypes.length >= 2) {
+        this.clarificationRetriesOnStep = 0;
+        this.data.propertyType = multiTypes.join(' / ');
+        const isUnsureStart = /^\s*(not sure|don't know|dont know|confused|maybe)\b/i.test(text);
+        if (isUnsureStart) {
+          return {
+            handled: true,
+            response: `No problem - are you leaning more towards ${multiTypes[0].toLowerCase()}, or ${multiTypes[1].toLowerCase()}?`,
+            step: this.currentStep,
+          };
+        }
+        this.currentStep = ScriptStep.Q2_BEDROOMS;
+        return {
+          handled: true,
+          response: `${multiTypes.join(' or ')} - both work, got it. How many bedrooms are you looking for?`,
+          step: ScriptStep.Q2_BEDROOMS,
+        };
+      }
+
       // Check for multi-entity answers (e.g. "I want a 2BHK in Whitefield under 1Cr")
       const extractedCount = this.extractInlineEntities(raw);
       if (extractedCount >= 2 && this.data.propertyType) {
@@ -1385,8 +1467,13 @@ export class ScriptEngine {
         this.data.sizeInMind = 'Flexible';
         ack = 'Flexible on the size, got it!';
       } else if (/\d+/.test(text)) {
+        const rangeMatch = raw.match(/(\d+[\d,]*)\s*(?:to|-|–|and)\s*(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|feet|sq\s*yd|sqyd)?/i);
         const numMatch = raw.match(/(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|feet|sq\s*yd|sqyd)?/i);
-        if (numMatch && numMatch[1]) {
+        if (rangeMatch) {
+          const unit = rangeMatch[3] && /yd/i.test(rangeMatch[3]) ? 'sq yd' : 'sq ft';
+          this.data.sizeInMind = `${rangeMatch[1].replace(/,/g, '')}-${rangeMatch[2].replace(/,/g, '')} ${unit}`;
+          ack = `${rangeMatch[1].replace(/,/g, '')} to ${rangeMatch[2].replace(/,/g, '')} ${unit}, is that right?`;
+        } else if (numMatch && numMatch[1]) {
           const unit = numMatch[2] && /yd/i.test(numMatch[2]) ? 'sq yd' : 'sq ft';
           this.data.sizeInMind = `${numMatch[1].replace(/,/g, '')} ${unit}`;
           ack = `${this.data.sizeInMind}, noted!`;
@@ -1685,9 +1772,11 @@ export class ScriptEngine {
       this.data.bestTimeToReach = raw;
       this.currentStep = ScriptStep.COMPLETED;
       const summaryParts = [
-        this.data.budget ? `budget ${this.data.budget}` : null,
-        this.data.preferredLocation ? this.data.preferredLocation : null,
+        this.data.propertyType ? this.data.propertyType : null,
         this.data.bedrooms ? this.data.bedrooms : null,
+        this.data.sizeInMind ? this.data.sizeInMind.replace('-', ' to ') : null,
+        this.data.budget ? `budget ${this.data.budget.replace('-', ' to ')}` : null,
+        this.data.preferredLocation ? this.data.preferredLocation : null,
         this.data.bookingTimeline ? `looking ${this.data.bookingTimeline}` : null,
       ].filter(Boolean);
       const confirmSummary = summaryParts.length > 0

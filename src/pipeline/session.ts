@@ -11,6 +11,7 @@ import { CallAudioRecorder } from './recorder.js';
 import { semanticTurnDetector, STANDALONE_VALID_ANSWERS } from './turn_detector.js';
 import { isTransferIntent, transferCallToHuman, plivoClient } from './transfer.js';
 import { ScriptEngine, ScriptStep, getScriptGreeting, repairRealEstateStt, isValidName, containsProfanity } from './script_engine.js';
+import { runPostCallAutoAudit } from './auto_auditor.js';
 
 function repairTelephonyTranscript(rawText: string): string {
   return repairRealEstateStt(rawText);
@@ -1345,6 +1346,11 @@ export class VoiceSession {
           );
           console.log(`[Database] Call record #${this.callId} updated with summary: "${finalSummary}"`);
           await llmPipeline.extractAndStoreLearnings(this.callId, fullTranscript);
+          setImmediate(() => {
+            runPostCallAutoAudit(this.callId, fullTranscript, recordingUrl).catch((err) => {
+              console.warn('[AutoAudit] Async audit warning:', err?.message || err);
+            });
+          });
         } catch (err) {
           console.error('[Session] Error finalizing call audit record:', err);
         }

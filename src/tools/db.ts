@@ -149,10 +149,23 @@ export function initDatabase(): void {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS auto_audits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      call_id INTEGER,
+      mistake_type TEXT NOT NULL,
+      severity TEXT DEFAULT 'MEDIUM',
+      user_line TEXT DEFAULT '',
+      nisha_line TEXT DEFAULT '',
+      suggested_fix TEXT DEFAULT '',
+      recording_url TEXT DEFAULT '',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE INDEX IF NOT EXISTS idx_calls_stream_sid ON calls(stream_sid);
     CREATE INDEX IF NOT EXISTS idx_leads_caller_phone ON leads(caller_phone);
     CREATE INDEX IF NOT EXISTS idx_learnings_call_id ON agent_learnings(call_id);
     CREATE INDEX IF NOT EXISTS idx_dnd_phone ON dnd_blocklist(phone_number);
+    CREATE INDEX IF NOT EXISTS idx_auto_audits_type ON auto_audits(mistake_type);
   `);
 
     // Additive migrations (idempotent — errors are expected on re-run and silently skipped)
@@ -670,4 +683,99 @@ export function isNumberDnd(phoneNumber: string): boolean {
     } catch {}
   }
   return false;
+}
+
+export interface AutoAuditRecord {
+  id?: number;
+  call_id: number;
+  mistake_type: string;
+  severity: string;
+  user_line: string;
+  nisha_line: string;
+  suggested_fix: string;
+  recording_url: string;
+  created_at?: string;
+}
+
+export function insertAutoAudit(entry: {
+  callId: number;
+  mistakeType: string;
+  severity: string;
+  userLine: string;
+  nishaLine: string;
+  suggestedFix: string;
+  recordingUrl: string;
+}): void {
+  if (!sqliteDb) return;
+  try {
+    sqliteDb
+      .prepare(
+        `INSERT INTO auto_audits (call_id, mistake_type, severity, user_line, nisha_line, suggested_fix, recording_url)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        entry.callId,
+        entry.mistakeType,
+        entry.severity,
+        entry.userLine,
+        entry.nishaLine,
+        entry.suggestedFix,
+        entry.recordingUrl || ''
+      );
+  } catch (err: any) {
+    console.warn('[DB] insertAutoAudit warning:', err?.message || err);
+  }
+}
+
+export function getAutoAudits(limit: number = 50): {
+  mistakes: AutoAuditRecord[];
+  countsByType: Record<string, number>;
+} {
+  if (!sqliteDb) return { mistakes: [], countsByType: {} };
+  try {
+    const mistakes = sqliteDb
+      .prepare(`SELECT * FROM auto_audits ORDER BY id DESC LIMIT ?`)
+      .all(limit) as AutoAuditRecord[];
+    const rows = sqliteDb
+      .prepare(`SELECT mistake_type, COUNT(*) as cnt FROM auto_audits GROUP BY mistake_type ORDER BY cnt DESC`)
+      .all() as Array<{ mistake_type: string; cnt: number }>;
+    const countsByType: Record<string, number> = {};
+    for (const r of rows) {
+      countsByType[r.mistake_type] = r.cnt;
+    }
+    return { mistakes, countsByType };
+  } catch (err: any) {
+    console.warn('[DB] getAutoAudits warning:', err?.message || err);
+    return { mistakes: [], countsByType: {} };
+  }
+}
+
+export function getAutoAuditSummary(): {
+  totalCalls: number;
+  totalMistakes: number;
+  topMistake: string | null;
+  accuracy: number;
+} {
+  if (!sqliteDb) return { totalCalls: 0, totalMistakes: 0, topMistake: null, accuracy: 1 };
+  try {
+    const callCountRow = sqliteDb.prepare(`SELECT COUNT(*) as cnt FROM calls`).get() as { cnt: number };
+    const mistakeCountRow = sqliteDb.prepare(`SELECT COUNT(*) as cnt FROM auto_audits`).get() as { cnt: number };
+    const topRow = sqliteDb
+      .prepare(`SELECT mistake_type, COUNT(*) as cnt FROM auto_audits GROUP BY mistake_type ORDER BY cnt DESC LIMIT 1`)
+      .get() as { mistake_type: string; cnt: number } | undefined;
+
+    const totalCalls = callCountRow?.cnt || 0;
+    const totalMistakes = mistakeCountRow?.cnt || 0;
+    const estimatedTurns = Math.max(1, totalCalls * 10);
+    const accuracy = Math.max(0, Number((1 - totalMistakes / estimatedTurns).toFixed(4)));
+    return {
+      totalCalls,
+      totalMistakes,
+      topMistake: topRow?.mistake_type || null,
+      accuracy,
+    };
+  } catch (err: any) {
+    console.warn('[DB] getAutoAuditSummary warning:', err?.message || err);
+    return { totalCalls: 0, totalMistakes: 0, topMistake: null, accuracy: 1 };
+  }
 }

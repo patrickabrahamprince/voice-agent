@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import fastifyFormbody from '@fastify/formbody';
 import { WebSocket } from 'ws';
 import { VoiceSession } from './pipeline/session.js';
-import { getCalls, getCallById, getLeads, getLeadStats, exportLeadsToCsv, getRecentLearnings, getCallerMemory, deleteAllCalls, deleteAllLeads, deleteAllData, updateCallHangup, updateCallRecordingByUuid, createCall, updateCall, isNumberDnd, hydrateDndFromSheets } from './tools/db.js';
+import { getCalls, getCallById, getLeads, getLeadStats, exportLeadsToCsv, getRecentLearnings, getCallerMemory, deleteAllCalls, deleteAllLeads, deleteAllData, updateCallHangup, updateCallRecordingByUuid, createCall, updateCall, isNumberDnd, hydrateDndFromSheets, getAutoAudits, getAutoAuditSummary } from './tools/db.js';
 import { sheetsService } from './tools/sheets.js';
 import { AVAILABLE_FEMALE_VOICES, synthesizeNeuralSpeech, prewarmTtsCache } from './pipeline/tts.js';
 import { clearQualifier, llmPipeline } from './pipeline/llm.js';
@@ -700,6 +700,25 @@ app.post('/api/live-feed/clear', async () => {
  */
 app.get('/api/learnings', async () => {
   return getRecentLearnings(25);
+});
+
+/**
+ * API: Post-call Auto-Audit mistakes & summary
+ */
+app.get('/api/audits', async () => {
+  return getAutoAudits(50);
+});
+
+app.get('/api/audits/summary', async () => {
+  return getAutoAuditSummary();
+});
+
+app.get('/api/audits/download', async (_request, reply) => {
+  const filePath = path.resolve(process.cwd(), 'scripts/auto_failures.jsonl');
+  const content = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
+  reply.header('Content-Type', 'application/x-ndjson');
+  reply.header('Content-Disposition', 'attachment; filename="auto_failures.jsonl"');
+  return reply.send(content);
 });
 
 /**
