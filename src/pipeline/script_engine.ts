@@ -350,6 +350,7 @@ export function repairRealEstateStt(rawText: string): string {
 
   // 2. BHK variations ("2 B H K", "3 BH", "fore vhk", "tree bhk", "to bhk")
   text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
+  text = text.replace(/\b(\d+)\s*bench\s*k[ae]?\b/gi, '$1 BHK');
   text = text.replace(/\b(\d+)\s*b\s*h\b(?![a-z])/gi, '$1 BHK');
   text = text.replace(/\b(fore|for|poor|pour|foor)\s*(vhk|vhks|wage|wages|bhk|bhks|phk)\b/gi, '4 BHK');
   text = text.replace(/\b(tree|free)\s*(vhk|bhk|phk)\b/gi, '3 BHK');
@@ -390,6 +391,7 @@ export function repairRealEstateStt(rawText: string): string {
   text = text.replace(/\ba\s+part\s+meant\b/gi, 'apartment');
   text = text.replace(/\bto\s+be\s+ache\b/gi, '2 BHK');
   text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
+  text = text.replace(/\b(\d+)\s*bench\s*k[ae]?\b/gi, '$1 BHK');
   text = text.replace(/\b(celsius|cell\s*use|self\s*used)\b/gi, 'self use');
   text = text.replace(
     /\b(budget(?:\s+is)?(?:\s+around|\s+about|\s+approx)?\s+)(one|two|three|four|five|six|seven|eight|nine|ten|\d+(?:\.\d+)?)\s+year\b/gi,
@@ -704,6 +706,9 @@ export class ScriptEngine {
       } else if (/\b(apartment|flat)\b/i.test(prop)) {
         this.data.propertyType = 'Apartment';
         updatedFields.push('propertyType');
+      } else if (/\b(not sure|unsure|undecided|flexible|any|open|anything|either)\b/i.test(prop)) {
+        this.data.propertyType = 'Flexible';
+        updatedFields.push('propertyType');
       }
     }
 
@@ -798,7 +803,10 @@ export class ScriptEngine {
 
     // If caller explicitly said they are unsure/flexible about the CURRENT step (e.g. "I am not sure about the size"), mark it Flexible and move forward instead of looping!
     if (rawUtterance && /\b(not sure|dont know|don't know|no idea|unsure|anything|whatever|flexible|no preference)\b/i.test(rawUtterance)) {
-      if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind) {
+      if (this.currentStep === ScriptStep.Q1_PROPERTY_TYPE && !this.data.propertyType) {
+        this.data.propertyType = 'Flexible';
+        updatedFields.push('propertyType');
+      } else if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind) {
         this.data.sizeInMind = 'Flexible';
         updatedFields.push('sizeInMind');
       } else if (this.currentStep === ScriptStep.Q2_BEDROOMS && !this.data.bedrooms) {
