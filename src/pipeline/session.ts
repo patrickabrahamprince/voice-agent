@@ -657,9 +657,9 @@ export class VoiceSession {
         this.silenceTimer = null;
       }
 
-      // Conversational silence debounce: 480-650ms for snappy phone turn-taking
+      // Conversational silence debounce: 600-750ms so caller finishes complete thoughts without mid-breath cutoffs
       const currentSpeechDuration = this.inboundMulawChunks.length / 8000;
-      const debounceMs = currentSpeechDuration > 1.2 ? 650 : (currentSpeechDuration > 0.5 ? 550 : 480);
+      const debounceMs = currentSpeechDuration > 1.2 ? 750 : (currentSpeechDuration > 0.5 ? 650 : 600);
 
       this.silenceTimer = setTimeout(async () => {
         if (this.isAgentSpeaking || this.isSynthesizingSpeech) {

@@ -3431,9 +3431,9 @@
 
           updateVoiceStatusBar('listening', '🎙️ Hearing: "' + words + '"', 'Listening... auto-sends when you finish');
 
-          // Hold longer when user pauses mid-phrase on prepositions/fillers like "between", "around", "looking for"
-          const endsWithContinuation = /\b(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|is|am|are|my|the|a|an|like|maybe|probably|actually|and|or|i|we|looking|want|need|prefer)$/i.test(words);
-          const silenceDelay = endsWithContinuation ? 1600 : 750;
+          // Hold longer when user pauses mid-phrase on prepositions/fillers like "between", "around", "looking for", "i want"
+          const endsWithContinuation = /\b(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|is|am|are|my|the|a|an|like|maybe|probably|actually|basically|and|or|i|we|looking|want|need|prefer|budget|price|location|size)$/i.test(words);
+          const silenceDelay = endsWithContinuation ? 2000 : 1150;
 
           if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
           speechSilenceTimer = setTimeout(() => {
@@ -3445,11 +3445,11 @@
       recognition.onspeechend = () => {
         if (currentUtteranceBuffer.trim() && !isDispatching && !isPriyaSpeaking) {
           const buf = currentUtteranceBuffer.trim();
-          const endsWithContinuation = /\b(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|is|am|are|my|the|a|an|like|maybe|probably|actually|and|or|i|we|looking|want|need|prefer)$/i.test(buf);
+          const endsWithContinuation = /\b(between|around|about|approx|approximately|from|to|for|in|at|on|of|with|is|am|are|my|the|a|an|like|maybe|probably|actually|basically|and|or|i|we|looking|want|need|prefer|budget|price|location|size)$/i.test(buf);
           if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
           speechSilenceTimer = setTimeout(() => {
             dispatchRecordedUtterance();
-          }, endsWithContinuation ? 1100 : 380);
+          }, endsWithContinuation ? 1600 : 900);
         }
       };
 
