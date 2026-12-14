@@ -1081,9 +1081,13 @@ export class VoiceSession {
       let sentenceBuffer = '';
       let fullResponse = '';
 
+      const capturedSummary = Object.entries(this.scriptEngine.getData())
+        .filter(([k, v]) => k !== 'clientName' && k !== 'isLooking' && v !== null && v !== '')
+        .map(([k, v]) => `${k}=${v}`)
+        .join(', ');
       const offScriptGuidance: ChatMessage = {
         role: 'system',
-        content: `[DIRECTIVE: The caller asked an off-script question or made a comment: "${cleanedText}". Answer them politely in ONE short sentence (under 15 words) as Nisha Prasad. Then immediately re-ask: "${currentQuestion}". Do NOT monologue or invent project details.]`,
+        content: `[DIRECTIVE: The caller asked an off-script question or made a comment: "${cleanedText}". Already captured: [${capturedSummary || 'none'}]. Answer politely in ONE short sentence (under 15 words) as Nisha Prasad. Do NOT re-ask any already captured field, and immediately re-ask ONLY: "${currentQuestion}". Do NOT monologue or invent project details.]`,
       };
       const messagesWithGuidance = [...this.conversationHistory, offScriptGuidance];
 

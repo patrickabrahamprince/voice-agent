@@ -1002,6 +1002,7 @@ export class ScriptEngine {
 
     // Frustration / repetition complaint ("I already told you", "don't keep asking same thing", "you're repeating", "Why you asking same thing again?", "I told you na, not sure")
     if (/\b(already told|keep asking|repeating|same thing|asking same|why you asking|told you na|i told you)\b/i.test(text) && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.Q8_BOOKING_TIMELINE) {
+      this.extractInlineEntities(raw, true);
       if (this.currentStep === ScriptStep.Q1_PROPERTY_TYPE && !this.data.propertyType) this.data.propertyType = 'Undecided';
       else if (this.currentStep === ScriptStep.Q2_BEDROOMS && !this.data.bedrooms) this.data.bedrooms = 'Undecided';
       else if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind) this.data.sizeInMind = 'Undecided';
@@ -1017,6 +1018,7 @@ export class ScriptEngine {
         intent: 'DONT_KNOW_MOVED_ON',
         response: `I apologize for repeating myself! ${this.getQuestionPrompt(nextStep)}`,
         step: nextStep,
+        shouldClose: nextStep === ScriptStep.COMPLETED,
       });
     }
 
@@ -1556,17 +1558,21 @@ export class ScriptEngine {
         this.data.sizeInMind = 'Flexible';
       }
 
+      this.extractInlineEntities(raw);
       this.clarificationRetriesOnStep = 0;
-      this.currentStep = ScriptStep.Q4_PURPOSE;
+      const nextStep = this.getNextUnansweredStep();
+      this.currentStep = nextStep;
       return {
         handled: true,
-        response: `${ack} Is it for self use or investment?`,
-        step: ScriptStep.Q4_PURPOSE,
+        response: `${ack} ${this.getQuestionPrompt(nextStep)}`,
+        step: nextStep,
+        shouldClose: nextStep === ScriptStep.COMPLETED,
       };
     }
 
     // Step 5 -> Step 6 (Q4 answered -> Q5 Budget)
     if (this.currentStep === ScriptStep.Q4_PURPOSE) {
+      this.extractInlineEntities(raw);
       const hasPurpose = /\b(self|use|live|living|family|own|invest|investment|rent|rental|roi|both|either|any|not sure|dont know|don't know)\b/i.test(text);
       if (!hasPurpose && isOffScriptQuery(text)) {
         return {
@@ -1575,6 +1581,14 @@ export class ScriptEngine {
           response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Is it for self use or investment?',
+        };
+      }
+      if (!hasPurpose && this.clarificationRetriesOnStep < 1) {
+        this.clarificationRetriesOnStep++;
+        return {
+          handled: true,
+          response: "Sorry, I didn't catch that - is it for self use or investment?",
+          step: this.currentStep,
         };
       }
 
@@ -1593,11 +1607,14 @@ export class ScriptEngine {
         ack = 'Open on the purpose, got it.';
       }
 
-      this.currentStep = ScriptStep.Q5_BUDGET;
+      this.clarificationRetriesOnStep = 0;
+      const nextStep = this.getNextUnansweredStep();
+      this.currentStep = nextStep;
       return {
         handled: true,
-        response: `${ack} May I know your budget?`,
-        step: ScriptStep.Q5_BUDGET,
+        response: `${ack} ${this.getQuestionPrompt(nextStep)}`,
+        step: nextStep,
+        shouldClose: nextStep === ScriptStep.COMPLETED,
       };
     }
 
@@ -1740,7 +1757,8 @@ export class ScriptEngine {
 
     // Step 8 -> Step 9 (Q7 answered -> Q8 Booking timeline)
     if (this.currentStep === ScriptStep.Q7_CONSTRUCTION_STATUS) {
-      const hasStatus = /\b(ready|move|under|construction|new|completed|launch|pre-launch|ongoing|any|either|both|not sure|dont know|don't know|flexible)\b/i.test(text);
+      this.extractInlineEntities(raw);
+      const hasStatus = /\b(ready|move|under|construction|new|completed|launch|pre-launch|ongoing|any|anything|either|both|not sure|dont know|don't know|flexible)\b/i.test(text);
       if (!hasStatus && isOffScriptQuery(text)) {
         return {
           handled: false,
@@ -1748,6 +1766,14 @@ export class ScriptEngine {
           response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Are you looking for ready to move in or under construction?',
+        };
+      }
+      if (!hasStatus && this.clarificationRetriesOnStep < 1) {
+        this.clarificationRetriesOnStep++;
+        return {
+          handled: true,
+          response: 'Are you looking for ready to move in, or under construction?',
+          step: this.currentStep,
         };
       }
 
