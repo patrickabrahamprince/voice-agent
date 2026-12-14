@@ -983,7 +983,7 @@ export class VoiceSession {
 
         if (llmTurn) {
           const allowOverwrite = llmTurn.intent === 'CORRECTION';
-          const applied = this.scriptEngine.applyLlmSlots(llmTurn.slots, allowOverwrite);
+          const applied = this.scriptEngine.applyLlmSlots(llmTurn.slots, allowOverwrite, repairedForLlm);
           console.log(`[PrimaryLLM] intent=${llmTurn.intent} | updated=[${applied.updatedFields.join(',')}] | nextStep=${applied.nextStep}`);
 
           const finalResp = applied.nextStep === ScriptStep.COMPLETED

@@ -669,13 +669,23 @@ export class ScriptEngine {
    */
   public applyLlmSlots(
     slots: Record<string, string | null | undefined>,
-    allowOverwrite: boolean = false
+    allowOverwrite: boolean = false,
+    rawUtterance?: string
   ): {
     updatedFields: string[];
     nextStep: ScriptStep;
     nextQuestion: string;
   } {
     const updatedFields: string[] = [];
+    if (rawUtterance) {
+      const before = { ...this.data };
+      this.extractInlineEntities(rawUtterance, allowOverwrite);
+      for (const k of ['propertyType', 'bedrooms', 'sizeInMind', 'purpose', 'budget', 'preferredLocation', 'constructionStatus', 'bookingTimeline'] as const) {
+        if (this.data[k] && this.data[k] !== before[k]) {
+          updatedFields.push(k);
+        }
+      }
+    }
     const clean = (v: unknown): string =>
       typeof v === 'string' && !containsProfanity(v) ? sanitizeInput(v).trim() : '';
 
