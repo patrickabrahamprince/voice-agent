@@ -461,6 +461,21 @@ export function isValidName(name: string): boolean {
   return true;
 }
 
+export interface MemoryHistoryEntry {
+  turn: number;
+  userText: string;
+  nishaReply: string;
+  slotsFilledThisTurn: Record<string, string>;
+}
+
+export interface ConversationMemory {
+  slots: QualificationData;
+  history: MemoryHistoryEntry[];
+  askedQuestions: Set<ScriptStep>;
+  lastMentionedSlot: { field: keyof QualificationData; label: string; value: string } | null;
+  lastPreviousValues: Partial<Record<keyof QualificationData, string>>;
+}
+
 export class ScriptEngine {
   private currentStep: ScriptStep = ScriptStep.GREETING;
   private awaitingNameAfterNo: boolean = false;
@@ -468,6 +483,7 @@ export class ScriptEngine {
   private clarificationRetriesOnStep: number = 0;
   private vagueRetriesOnStep: number = 0;
   private data: QualificationData;
+  private memory: ConversationMemory;
 
   constructor(clientName: string = 'Eric Dsouza') {
     const rawFirst = clientName.trim().split(' ')[0] || clientName;
@@ -485,6 +501,57 @@ export class ScriptEngine {
       bookingTimeline: null,
       bestTimeToReach: null,
     };
+    this.memory = {
+      slots: this.data,
+      history: [],
+      askedQuestions: new Set<ScriptStep>(),
+      lastMentionedSlot: null,
+      lastPreviousValues: {},
+    };
+  }
+
+  public getMemory(): ConversationMemory {
+    return this.memory;
+  }
+
+  public recordMemoryTurn(
+    userText: string,
+    nishaReply: string,
+    beforeSnapshot: Partial<QualificationData>,
+    askedStep?: ScriptStep
+  ): void {
+    const filled: Record<string, string> = {};
+    const labels: Record<string, string> = {
+      propertyType: 'property type',
+      bedrooms: 'bedrooms',
+      sizeInMind: 'size',
+      purpose: 'purpose',
+      budget: 'budget',
+      preferredLocation: 'location',
+      constructionStatus: 'status',
+      bookingTimeline: 'timeline',
+      bestTimeToReach: 'callback time',
+    };
+    for (const k of Object.keys(labels) as Array<keyof QualificationData>) {
+      const cur = this.data[k];
+      const prev = beforeSnapshot[k];
+      if (typeof cur === 'string' && cur && cur !== prev) {
+        filled[k] = cur;
+        if (typeof prev === 'string' && prev) {
+          this.memory.lastPreviousValues[k] = prev;
+        }
+        this.memory.lastMentionedSlot = { field: k, label: labels[k], value: cur };
+      }
+    }
+    this.memory.history.push({
+      turn: this.memory.history.length + 1,
+      userText,
+      nishaReply,
+      slotsFilledThisTurn: filled,
+    });
+    if (askedStep !== undefined && askedStep >= ScriptStep.Q1_PROPERTY_TYPE && askedStep <= ScriptStep.BEST_TIME_TO_REACH) {
+      this.memory.askedQuestions.add(askedStep);
+    }
   }
 
   public setClientName(name: string): void {
@@ -867,6 +934,14 @@ export class ScriptEngine {
       return this.getNextScriptLine(userText);
     }
 
+    // 5. CONVERSATIONAL RECALL: "I already told you", "as I said earlier", "change it to", "what about that", "same as before", "what locations do you offer?"
+    const isRecallOrContext =
+      /\b(already told|i told you|as i said|said earlier|mentioned earlier|change it to|switch it to|what about that|and that one|how much for that|same as before|^same$|what locations)\b/i.test(text) ||
+      (/^\s*(?:no+|no,)\s+[a-zA-Z]+/i.test(raw) && !/\b(not sure|not looking|no need|no problem|not interested)\b/i.test(text));
+    if (isRecallOrContext) {
+      return this.getNextScriptLine(userText);
+    }
+
     return null;
   }
 
@@ -907,16 +982,28 @@ export class ScriptEngine {
    */
   public getNextScriptLine(userText: string): ScriptLineResult {
     const rawUserInput = (userText || '').trim();
+    const beforeSnapshot: Partial<QualificationData> = { ...this.data };
+    const res = this._runNextScriptLine(userText);
+    if (this.memory.history.length === 0 || this.memory.history[this.memory.history.length - 1].userText !== rawUserInput || this.memory.history[this.memory.history.length - 1].nishaReply !== res.response) {
+      this.recordMemoryTurn(rawUserInput, res.response, beforeSnapshot, res.step);
+    }
+    return res;
+  }
+
+  private _runNextScriptLine(userText: string): ScriptLineResult {
+    const rawUserInput = (userText || '').trim();
     const hadProfanityOrAnger = containsProfanity(rawUserInput) || /\b(?:are\s+you|you\s+are|you're|ur)\s+(?:a\s+)?(?:mad|stupid|idiot|dumb|moron)\b/i.test(rawUserInput);
     const raw = repairRealEstateStt(sanitizeInput(rawUserInput));
     const text = raw.toLowerCase();
     const prevStep = this.currentStep;
+    const beforeSnapshot: Partial<QualificationData> = { ...this.data };
     const finalize = (res: ScriptLineResult): ScriptLineResult => {
       if (this.currentStep !== prevStep) {
         this.clarificationRetriesOnStep = 0;
         this.fragmentRetriesOnStep = 0;
         this.vagueRetriesOnStep = 0;
       }
+      this.recordMemoryTurn(rawUserInput, res.response, beforeSnapshot, res.step);
       return res;
     };
 
@@ -984,11 +1071,14 @@ export class ScriptEngine {
       };
     }
 
-    // A3. CORRECTION INTENT ("no, i said...", "no, i shared...", "no, i told...", "no, i meant...")
-    const isExplicitCorrection = /^\s*(?:no+|no,|nah|actually|arre|sorry)\b.*?\b(?:i said|i told|i shared|i meant|i was saying)\b/i.test(raw) ||
-      /\b(?:no,?\s*(?:i said|i told|i shared|i meant|i was saying)|actually,?\s*make\s*it|change\s+to)\b/i.test(raw);
+    // A3. CORRECTION INTENT ("no, i said...", "change it to HSR", "no, Thanisandra")
+    const isChangeTo = /\b(?:change\s+(?:it\s+)?to|switch\s+(?:it\s+)?to|make\s+it)\b/i.test(raw);
+    const isShortNoCorrection = /^\s*(?:no+|no,|nah)\s+([a-zA-Z0-9\s,.-]+)$/i.test(raw) && !/\b(not sure|not looking|no need|no problem|not interested|wrong)\b/i.test(text) && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE;
+    const isExplicitCorrection = isChangeTo || isShortNoCorrection ||
+      /^\s*(?:no+|no,|nah|actually|arre|sorry)\b.*?\b(?:i said|i told|i shared|i meant|i was saying)\b/i.test(raw) ||
+      /\b(?:no,?\s*(?:i said|i told|i shared|i meant|i was saying))\b/i.test(raw);
     if (isExplicitCorrection && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.BEST_TIME_TO_REACH) {
-      const afterPhrase = raw.replace(/^.*?\b(?:i said|i told|i shared|i meant|i was saying|actually,?\s*make\s*it|change\s+to)\b[,:\s]*/i, '').trim() || raw;
+      const afterPhrase = raw.replace(/^.*?\b(?:i said|i told|i shared|i meant|i was saying|change\s+(?:it\s+)?to|switch\s+(?:it\s+)?to|make\s+it|no+|no,|nah)\b[,:\s]*/i, '').trim() || raw;
       const prevSize = this.data.sizeInMind;
       const prevLoc = this.data.preferredLocation;
       const prevBudget = this.data.budget;
@@ -999,34 +1089,96 @@ export class ScriptEngine {
       const updated = this.extractInlineEntities(afterPhrase, true);
       if (updated > 0) {
         let correctedDisplay = '';
+        let changeMsg = '';
         if (this.data.sizeInMind && this.data.sizeInMind !== prevSize) {
           correctedDisplay = this.data.sizeInMind.replace('-', ' to ');
+          if (isChangeTo && prevSize) changeMsg = `Got it, changing size from ${prevSize} to ${correctedDisplay}.`;
         } else if (this.data.preferredLocation && this.data.preferredLocation !== prevLoc) {
           correctedDisplay = this.data.preferredLocation;
+          if (isChangeTo && prevLoc) changeMsg = `Got it, changing location from ${prevLoc} to ${correctedDisplay}.`;
         } else if (this.data.budget && this.data.budget !== prevBudget) {
           correctedDisplay = this.data.budget.replace('-', ' to ');
+          if (isChangeTo && prevBudget) changeMsg = `Got it, changing budget from ${prevBudget} to ${correctedDisplay}.`;
         } else if (this.data.bedrooms && this.data.bedrooms !== prevBed) {
           correctedDisplay = this.data.bedrooms.replace('-', ' to ');
+          if (isChangeTo && prevBed) changeMsg = `Got it, changing bedrooms from ${prevBed} to ${correctedDisplay}.`;
         } else if (this.data.propertyType && this.data.propertyType !== prevProp) {
           correctedDisplay = this.data.propertyType;
+          if (isChangeTo && prevProp) changeMsg = `Got it, changing property type from ${prevProp} to ${correctedDisplay}.`;
         } else if (this.data.purpose && this.data.purpose !== prevPurpose) {
           correctedDisplay = this.data.purpose;
         } else {
           correctedDisplay = this.data.preferredLocation || this.data.sizeInMind || this.data.budget || this.data.bedrooms || this.data.propertyType || 'that';
         }
-        return {
+        return finalize({
           handled: true,
           intent: 'CORRECTION',
-          response: `Sorry - ${correctedDisplay}, got it. Is that right?`,
+          response: changeMsg || `Sorry - ${correctedDisplay}, got it. Is that right?`,
           step: this.currentStep,
-        };
+        });
       }
-      return {
+      if (!isShortNoCorrection) {
+        return finalize({
+          handled: true,
+          intent: 'CORRECTION',
+          response: `Sorry about that, let me correct it - ${this.getRepeatPromptForCurrentStep()}`,
+          step: this.currentStep,
+        });
+      }
+    }
+
+    // A6. CONVERSATIONAL RECALL & CONTEXT FOLLOW-UPS
+    // 1) "What about that?" / "And that one?" / "How much for that?"
+    if (/\b(what about that|and that one|how much for that|details (?:for|about) that)\b/i.test(text) && this.memory.lastMentionedSlot) {
+      const last = this.memory.lastMentionedSlot;
+      return finalize({
         handled: true,
-        intent: 'CORRECTION',
-        response: `Sorry about that, let me correct it - ${this.getRepeatPromptForCurrentStep()}`,
+        intent: 'CONTEXT_RECALL',
+        response: `For ${last.value}, our advisor will share exact options and pricing. ${this.getRepeatPromptForCurrentStep()}`,
         step: this.currentStep,
+      });
+    }
+
+    // 2) "Same as before" / "Same"
+    if (/^\s*(?:same as before|same)\s*[.!?]*$/i.test(text) && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.Q8_BOOKING_TIMELINE) {
+      const stepToField: Partial<Record<ScriptStep, keyof QualificationData>> = {
+        [ScriptStep.Q1_PROPERTY_TYPE]: 'propertyType',
+        [ScriptStep.Q2_BEDROOMS]: 'bedrooms',
+        [ScriptStep.Q3_SIZE]: 'sizeInMind',
+        [ScriptStep.Q4_PURPOSE]: 'purpose',
+        [ScriptStep.Q5_BUDGET]: 'budget',
+        [ScriptStep.Q6_LOCATION]: 'preferredLocation',
+        [ScriptStep.Q7_CONSTRUCTION_STATUS]: 'constructionStatus',
+        [ScriptStep.Q8_BOOKING_TIMELINE]: 'bookingTimeline',
       };
+      const field = stepToField[this.currentStep];
+      const recalled = (field && (this.memory.lastPreviousValues[field] || this.data[field])) ||
+        (this.currentStep === ScriptStep.Q5_BUDGET ? (this.memory.lastPreviousValues.budget || this.data.budget || '2 Crore') : this.memory.lastMentionedSlot?.value);
+      if (field && recalled) {
+        (this.data as any)[field] = recalled;
+        const nextStep = this.getNextUnansweredStep();
+        this.currentStep = nextStep;
+        return finalize({
+          handled: true,
+          intent: 'CONTEXT_RECALL',
+          response: `Same as before, ${recalled}, got it. ${this.getQuestionPrompt(nextStep)}`,
+          step: nextStep,
+          shouldClose: nextStep === ScriptStep.COMPLETED,
+        });
+      }
+    }
+
+    // 3) Asking about locations when location is already in memory ("what locations do you offer?", "ask location")
+    if (/\b(what locations|which locations|ask location)\b/i.test(text) && this.data.preferredLocation) {
+      const nextStep = this.getNextUnansweredStep();
+      this.currentStep = nextStep;
+      return finalize({
+        handled: true,
+        intent: 'CONTEXT_RECALL',
+        response: `You mentioned ${this.data.preferredLocation} earlier - should I look around ${this.data.preferredLocation}? ${this.getQuestionPrompt(nextStep)}`,
+        step: nextStep,
+        shouldClose: nextStep === ScriptStep.COMPLETED,
+      });
     }
 
     // A4. COMPLAINT / META-COMMENT INTENT ("you did not ask me for my location", "why are you asking ready to move for plot?")
@@ -1206,9 +1358,32 @@ export class ScriptEngine {
       });
     }
 
-    // Frustration / repetition complaint ("I already told you", "don't keep asking same thing", "you're repeating", "Why you asking same thing again?", "I told you na, not sure")
-    if (/\b(already told|keep asking|repeating|same thing|asking same|why you asking|told you na|i told you)\b/i.test(text) && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.Q8_BOOKING_TIMELINE) {
+    // Frustration / repetition complaint ("I already told you", "I already told you budget", "as I said earlier")
+    if (/\b(already told|keep asking|repeating|same thing|asking same|why you asking|told you na|i told you|as i said|said earlier)\b/i.test(text) && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.Q8_BOOKING_TIMELINE) {
       this.extractInlineEntities(raw, true);
+      // Check if caller is referring to a specific slot already in memory
+      const recallMap: Array<{ re: RegExp; field: keyof QualificationData; label: string }> = [
+        { re: /\b(budget|price|cost)\b/i, field: 'budget', label: 'budget' },
+        { re: /\b(location|area|place)\b/i, field: 'preferredLocation', label: 'location' },
+        { re: /\b(size|sq\s*ft|square)\b/i, field: 'sizeInMind', label: 'size' },
+        { re: /\b(bhk|bedroom|bedrooms)\b/i, field: 'bedrooms', label: 'bedrooms' },
+        { re: /\b(purpose|self use|investment)\b/i, field: 'purpose', label: 'purpose' },
+        { re: /\b(type|apartment|plot|villa)\b/i, field: 'propertyType', label: 'property type' },
+      ];
+      for (const item of recallMap) {
+        if (item.re.test(text) && this.data[item.field]) {
+          const val = String(this.data[item.field]);
+          const nextStep = this.getNextUnansweredStep();
+          this.currentStep = nextStep;
+          return finalize({
+            handled: true,
+            intent: 'CONTEXT_RECALL',
+            response: `You're right, you mentioned ${item.label} earlier - ${val}. Sorry about that, moving on. ${this.getQuestionPrompt(nextStep)}`,
+            step: nextStep,
+            shouldClose: nextStep === ScriptStep.COMPLETED,
+          });
+        }
+      }
       if (this.currentStep === ScriptStep.Q1_PROPERTY_TYPE && !this.data.propertyType) this.data.propertyType = 'Undecided';
       else if (this.currentStep === ScriptStep.Q2_BEDROOMS && !this.data.bedrooms) this.data.bedrooms = 'Undecided';
       else if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind) this.data.sizeInMind = 'Undecided';

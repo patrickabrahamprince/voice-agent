@@ -982,6 +982,7 @@ export class VoiceSession {
         );
 
         if (llmTurn) {
+          const beforeSnap = { ...this.scriptEngine.getData() };
           const allowOverwrite = llmTurn.intent === 'CORRECTION';
           const applied = this.scriptEngine.applyLlmSlots(llmTurn.slots, allowOverwrite, repairedForLlm);
           console.log(`[PrimaryLLM] intent=${llmTurn.intent} | updated=[${applied.updatedFields.join(',')}] | nextStep=${applied.nextStep}`);
@@ -1000,6 +1001,7 @@ export class VoiceSession {
             : (safeReply
                 ? `${safeReply} ${this.scriptEngine.getRepeatPromptForCurrentStep()}`
                 : this.scriptEngine.getRepeatPromptForCurrentStep());
+          this.scriptEngine.recordMemoryTurn(cleanedText, finalResp, beforeSnap, applied.nextStep);
 
           this.conversationHistory.push({ role: 'user', content: cleanedText });
           this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
