@@ -13,6 +13,28 @@ import { isTransferIntent, transferCallToHuman, plivoClient } from './transfer.j
 import { ScriptEngine, ScriptStep, getScriptGreeting, repairRealEstateStt, isValidName, containsProfanity } from './script_engine.js';
 import { runPostCallAutoAudit } from './auto_auditor.js';
 
+export function sanitizeBeforeTts(rawText: string): string {
+  let text = (rawText || '').trim();
+  if (containsProfanity(text)) {
+    console.warn('[TTS Guard] Blocked profanity/parrot response before TTS.');
+    return 'Sorry, let me confirm that again.';
+  }
+  // Strip any hallucinated "X-way option" phrases
+  text = text
+    .replace(/I(?:'ll| will) note that you(?:'re| are) looking for a \d+[-\s]*(?:way|ways)[^.!?]*[.!?]?/gi, '')
+    .replace(/\b\d+[-\s]*(?:way|ways)\s*option\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  // Block cut-off / incomplete trailing fragments like "I a" or < 10 chars
+  const endsWithSingleLetter = /\s+[a-zA-Z]$/.test(text);
+  const endsMidClauseWithoutPunct = !/[.!?]$/.test(text) && /\b(?:i\s+a|i|am|is|are|the|a|an|for|in|to|of|with|that|this)$/i.test(text);
+  if (text.length < 10 || endsWithSingleLetter || endsMidClauseWithoutPunct) {
+    return 'Sorry, could you say that again?';
+  }
+  return text;
+}
+
 function repairTelephonyTranscript(rawText: string): string {
   return repairRealEstateStt(rawText);
 }
@@ -691,10 +713,7 @@ export class VoiceSession {
    * Streams text to telephony audio using Sarvam AI Bulbul 8kHz G.711 mulaw.
    */
   private async speakText(rawText: string): Promise<void> {
-    if (containsProfanity(rawText)) {
-      console.warn('[TTS Guard] Blocked profanity/parrot response before TTS.');
-      rawText = 'Sorry, let me confirm that again.';
-    }
+    rawText = sanitizeBeforeTts(rawText);
     const normalized = normalizeRealEstateText(rawText);
     if (!normalized.trim()) return;
     const normKey = normalized.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();

@@ -759,7 +759,9 @@ export class ScriptEngine {
       }
     }
     const clean = (v: unknown): string =>
-      typeof v === 'string' && !containsProfanity(v) ? sanitizeInput(v).trim() : '';
+      typeof v === 'string' && !containsProfanity(v) && !/\b\d+[-\s]*(?:way|ways|wey)\b/i.test(v)
+        ? sanitizeInput(v).trim()
+        : '';
 
     const prop = clean(slots.propertyType);
     if ((!this.data.propertyType || allowOverwrite) && prop) {
@@ -903,6 +905,11 @@ export class ScriptEngine {
     const raw = repairRealEstateStt(sanitizeInput(rawUserInput));
     const text = raw.toLowerCase();
 
+    // 0. Ambiguous STT like "3 way" / "2 way" / "3 weigh" -> clarify without saving
+    if (/\b\d+\s*(?:way|ways|wey|weigh|whey)\b/i.test(raw) && !/\b(?:bhk|bed(?:room)?s?)\b/i.test(text)) {
+      return this.getNextScriptLine(userText);
+    }
+
     // 1. STOP / DND
     const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|stop wasting|shut up|stop|remove me|remove my number|delete my number|delete.*number|not interested|no need|don't want|dont want|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo|nahi chahiye|nahin chahiye)\b/i.test(rawUserInput.toLowerCase());
     if (isExplicitDnd) {
@@ -1018,6 +1025,18 @@ export class ScriptEngine {
     // Slot correction handler moved right after STOP/ANGER below — keep legacy slot-only check disabled here so A3 handles all corrections uniformly.
 
     // === FULL INTENT LAYER (runs BEFORE slot-filling on EVERY turn; Intent always wins) ===
+
+    // 0. CLARIFY ambiguous STT like "3 way" / "2 way" / "3 weigh" / "3 whey" before slot extraction
+    const wayMatch = raw.match(/\b(\d+)\s*(?:way|ways|wey|weigh|whey)\b/i);
+    if (wayMatch && !/\b(?:bhk|bed(?:room)?s?)\b/i.test(text)) {
+      const n = wayMatch[1];
+      return finalize({
+        handled: true,
+        intent: 'CLARIFY',
+        response: `Sorry, just to confirm - did you mean ${n} BHK, or something else?`,
+        step: this.currentStep,
+      });
+    }
 
     // A. STOP / DND - Highest priority
     const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|stop wasting|shut up|stop|remove me|remove my number|delete my number|delete.*number|not interested|no need|don't want|dont want|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo|nahi chahiye|nahin chahiye)\b/i.test(rawUserInput.toLowerCase());

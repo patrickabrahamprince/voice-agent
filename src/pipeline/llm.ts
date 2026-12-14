@@ -111,6 +111,7 @@ RULES:
 - If caller gives a range (e.g. "2000 to 3000 sq ft", "60 to 70 lakhs", "4 to 5 bedrooms"), keep the full range ("2000-3000 sq ft", "60 to 70 Lakhs", "4-5 BHK").
 - NEVER put a BHK number as sizeInMind ("3 BHK" is bedrooms=3 BHK, propertyType=Apartment, NOT sizeInMind).
 - If propertyType is Plot, do NOT fill constructionStatus.
+- NEVER invent or echo nonsense phrases like "3-way option", "2-way option", or "X-way option".
 - NEVER mention "for investment", "for self use", or any budget/location/purpose that the caller did NOT explicitly state in THIS turn.
 - If the caller says they are NOT SURE / UNSURE about a question, acknowledge without repeating the same question verbatim.
 - reply MUST be <= 15 words, natural, and MUST NOT ask any question (the system appends the next unanswered question).
