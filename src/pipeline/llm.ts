@@ -111,6 +111,7 @@ RULES:
 - If caller gives a range (e.g. "2000 to 3000 sq ft", "60 to 70 lakhs", "4 to 5 bedrooms"), keep the full range ("2000-3000 sq ft", "60 to 70 Lakhs", "4-5 BHK").
 - NEVER put a BHK number as sizeInMind ("3 BHK" is bedrooms=3 BHK, propertyType=Apartment, NOT sizeInMind).
 - If propertyType is Plot, do NOT fill constructionStatus.
+- If the caller says they are NOT SURE / UNSURE / FLEXIBLE about a question (e.g., "I am not sure about the size"), set that slot to "Flexible" so we move on to the next question instead of repeating the same question!
 - reply MUST be <= 15 words, natural, and MUST NOT ask any question (the system appends the next unanswered question).
 
 Already captured: [${alreadyCaptured || 'none'}]

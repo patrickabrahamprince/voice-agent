@@ -16,7 +16,7 @@ export interface LocationEntry {
 export const LOCATION_MAP: LocationEntry[] = [
   // NORTH
   { canonical: 'Hebbal', zone: 'North Bangalore', variants: ['hebbal', 'hebal', 'hebbala', 'hebbalu'] },
-  { canonical: 'Yelahanka', zone: 'North Bangalore', variants: ['yelahanka', 'yelahaka', 'yelanka', 'yalahanka', 'yelhanka'] },
+  { canonical: 'Yelahanka', zone: 'North Bangalore', variants: ['yelahanka', 'yelahaka', 'yelanka', 'yalahanka', 'yelhanka', 'alanka', 'yalanka', 'elanka'] },
   { canonical: 'Devanahalli', zone: 'North Bangalore', variants: ['devanahalli', 'devanahali', 'devanhalli', 'airport road'] },
   { canonical: 'Thanisandra', zone: 'North Bangalore', variants: ['thanisandra', 'tanisandra', 'thani sandra', 'tani sandra', 'tani chandra', 'thani chandra', 'tamil sandra', 'tamil chandra', 'thanni sandra', 'tony sandra', 'tanisandra road', 'thanisandra road'] },
   { canonical: 'Jakkur', zone: 'North Bangalore', variants: ['jakkur', 'jakur', 'jakkuru', 'jacoor'] },
@@ -382,6 +382,7 @@ export function repairRealEstateStt(rawText: string): string {
   );
 
   // 4.5 Phonetic mishearings for property type, BHK, purpose, budget & city
+  text = text.replace(/\b(?:alanka|yalanka|elanka|yelanka|yelahaka)\b/gi, 'Yelahanka');
   text = text.replace(/\b(?:tamil(?:\s*nadu)?|tani|thani|thanni|tony|dani)\s*(?:sandra|chandra|sandhra|sandara)\b/gi, 'Thanisandra');
   text = text.replace(/\bsq\.?\s*ft\.?/gi, 'sq ft');
   text = text.replace(/\bsq\.?\s*yd\.?/gi, 'sq yd');
@@ -724,7 +725,9 @@ export class ScriptEngine {
 
     const size = clean(slots.sizeInMind);
     if ((!this.data.sizeInMind || allowOverwrite) && size && size.length <= 30) {
-      this.data.sizeInMind = size;
+      this.data.sizeInMind = /\b(not sure|unsure|undecided|not specified|any|flexible|open|anything|no idea)\b/i.test(size)
+        ? 'Flexible'
+        : size;
       updatedFields.push('sizeInMind');
     }
 
@@ -791,6 +794,32 @@ export class ScriptEngine {
 
     if (this.currentStep === ScriptStep.CONFIRM_INTEREST && updatedFields.length > 0) {
       this.data.isLooking = true;
+    }
+
+    // If caller explicitly said they are unsure/flexible about the CURRENT step (e.g. "I am not sure about the size"), mark it Flexible and move forward instead of looping!
+    if (rawUtterance && /\b(not sure|dont know|don't know|no idea|unsure|anything|whatever|flexible|no preference)\b/i.test(rawUtterance)) {
+      if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind) {
+        this.data.sizeInMind = 'Flexible';
+        updatedFields.push('sizeInMind');
+      } else if (this.currentStep === ScriptStep.Q2_BEDROOMS && !this.data.bedrooms) {
+        this.data.bedrooms = 'Flexible';
+        updatedFields.push('bedrooms');
+      } else if (this.currentStep === ScriptStep.Q4_PURPOSE && !this.data.purpose) {
+        this.data.purpose = 'Flexible';
+        updatedFields.push('purpose');
+      } else if (this.currentStep === ScriptStep.Q5_BUDGET && !this.data.budget) {
+        this.data.budget = 'Flexible';
+        updatedFields.push('budget');
+      } else if (this.currentStep === ScriptStep.Q6_LOCATION && !this.data.preferredLocation) {
+        this.data.preferredLocation = 'Flexible';
+        updatedFields.push('preferredLocation');
+      } else if (this.currentStep === ScriptStep.Q7_CONSTRUCTION_STATUS && !this.data.constructionStatus) {
+        this.data.constructionStatus = 'Flexible';
+        updatedFields.push('constructionStatus');
+      } else if (this.currentStep === ScriptStep.Q8_BOOKING_TIMELINE && !this.data.bookingTimeline) {
+        this.data.bookingTimeline = 'Flexible';
+        updatedFields.push('bookingTimeline');
+      }
     }
 
     if (updatedFields.length > 0 && this.currentStep >= ScriptStep.CONFIRM_INTEREST && this.currentStep < ScriptStep.COMPLETED) {
