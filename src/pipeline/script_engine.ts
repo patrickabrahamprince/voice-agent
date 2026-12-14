@@ -350,7 +350,8 @@ export function repairRealEstateStt(rawText: string): string {
 
   // 2. BHK variations ("2 B H K", "3 BH", "fore vhk", "tree bhk", "to bhk")
   text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
-  text = text.replace(/\b(\d+)\s*bench\s*k[ae]?\b/gi, '$1 BHK');
+  text = text.replace(/\b(\d+)\s*bench\s*k[aei]?\b/gi, '$1 BHK in');
+  text = text.replace(/\b(\d+)\s*bench\b/gi, '$1 BHK');
   text = text.replace(/\b(\d+)\s*b\s*h\b(?![a-z])/gi, '$1 BHK');
   text = text.replace(/\b(fore|for|poor|pour|foor)\s*(vhk|vhks|wage|wages|bhk|bhks|phk)\b/gi, '4 BHK');
   text = text.replace(/\b(tree|free)\s*(vhk|bhk|phk)\b/gi, '3 BHK');
@@ -391,7 +392,8 @@ export function repairRealEstateStt(rawText: string): string {
   text = text.replace(/\ba\s+part\s+meant\b/gi, 'apartment');
   text = text.replace(/\bto\s+be\s+ache\b/gi, '2 BHK');
   text = text.replace(/\b(\d+)\s*b\s*h\s*k\b/gi, '$1 BHK');
-  text = text.replace(/\b(\d+)\s*bench\s*k[ae]?\b/gi, '$1 BHK');
+  text = text.replace(/\b(\d+)\s*bench\s*k[aei]?\b/gi, '$1 BHK in');
+  text = text.replace(/\b(\d+)\s*bench\b/gi, '$1 BHK');
   text = text.replace(/\b(celsius|cell\s*use|self\s*used)\b/gi, 'self use');
   text = text.replace(
     /\b(budget(?:\s+is)?(?:\s+around|\s+about|\s+approx)?\s+)(one|two|three|four|five|six|seven|eight|nine|ten|\d+(?:\.\d+)?)\s+year\b/gi,
@@ -801,35 +803,6 @@ export class ScriptEngine {
       this.data.isLooking = true;
     }
 
-    // If caller explicitly said they are unsure/flexible about the CURRENT step (e.g. "I am not sure about the size"), mark it Flexible and move forward instead of looping!
-    if (rawUtterance && /\b(not sure|dont know|don't know|no idea|unsure|anything|whatever|flexible|no preference)\b/i.test(rawUtterance)) {
-      if (this.currentStep === ScriptStep.Q1_PROPERTY_TYPE && !this.data.propertyType) {
-        this.data.propertyType = 'Flexible';
-        updatedFields.push('propertyType');
-      } else if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind) {
-        this.data.sizeInMind = 'Flexible';
-        updatedFields.push('sizeInMind');
-      } else if (this.currentStep === ScriptStep.Q2_BEDROOMS && !this.data.bedrooms) {
-        this.data.bedrooms = 'Flexible';
-        updatedFields.push('bedrooms');
-      } else if (this.currentStep === ScriptStep.Q4_PURPOSE && !this.data.purpose) {
-        this.data.purpose = 'Flexible';
-        updatedFields.push('purpose');
-      } else if (this.currentStep === ScriptStep.Q5_BUDGET && !this.data.budget) {
-        this.data.budget = 'Flexible';
-        updatedFields.push('budget');
-      } else if (this.currentStep === ScriptStep.Q6_LOCATION && !this.data.preferredLocation) {
-        this.data.preferredLocation = 'Flexible';
-        updatedFields.push('preferredLocation');
-      } else if (this.currentStep === ScriptStep.Q7_CONSTRUCTION_STATUS && !this.data.constructionStatus) {
-        this.data.constructionStatus = 'Flexible';
-        updatedFields.push('constructionStatus');
-      } else if (this.currentStep === ScriptStep.Q8_BOOKING_TIMELINE && !this.data.bookingTimeline) {
-        this.data.bookingTimeline = 'Flexible';
-        updatedFields.push('bookingTimeline');
-      }
-    }
-
     if (updatedFields.length > 0 && this.currentStep >= ScriptStep.CONFIRM_INTEREST && this.currentStep < ScriptStep.COMPLETED) {
       this.currentStep = this.getNextUnansweredStep();
     }
@@ -884,6 +857,13 @@ export class ScriptEngine {
 
     // 3. Explicit "no" on CONFIRM_INTEREST (not interested in looking)
     if (this.currentStep === ScriptStep.CONFIRM_INTEREST && /^\s*(no|nope|nah|not looking|no investment)\b/i.test(text) && !/\b(i said|i told|i shared|i meant)\b/i.test(text)) {
+      return this.getNextScriptLine(userText);
+    }
+
+    // 4. DONT_KNOW / UNSURE -> 2-step clarify with examples -> mark Undecided + move on
+    const isExplicitVague = /\b(don't know|dont know|not sure|no idea|not decided yet|haven't decided|havent decided|confused|maybe|depends|see how|let me see|will think|unsure)\b/i.test(text);
+    const hasHardSlotValue = /\b(\d+\s*(?:bhk|bed|cr|crore|lakh|sq|month|year|week|am|pm)|apartment|flat|villa|plot|self|invest|whitefield|hennur|yelahanka|thanisandra|bangalore|ready|under construction|month|week|immediate)\b/i.test(text);
+    if (isExplicitVague && !hasHardSlotValue && this.currentStep >= ScriptStep.Q1_PROPERTY_TYPE && this.currentStep <= ScriptStep.Q8_BOOKING_TIMELINE) {
       return this.getNextScriptLine(userText);
     }
 
@@ -1256,7 +1236,7 @@ export class ScriptEngine {
       this.vagueRetriesOnStep++;
       if (this.vagueRetriesOnStep < 2) {
         const clarifyMap: Partial<Record<ScriptStep, string>> = {
-          [ScriptStep.Q1_PROPERTY_TYPE]: 'No problem - are you leaning toward an apartment, or a plot or villa?',
+          [ScriptStep.Q1_PROPERTY_TYPE]: 'No problem at all. Just to help - apartment is a flat in a building, plot is land, villa is an independent house. Which of those feels closer, or should I explain more?',
           [ScriptStep.Q2_BEDROOMS]: 'No problem - would a 2 BHK or 3 BHK suit you better?',
           [ScriptStep.Q3_SIZE]: 'No problem - are you thinking a compact 1200 sq ft, or a larger 1600+ sq ft layout?',
           [ScriptStep.Q4_PURPOSE]: 'No problem - is this mainly for your family to live in, or as an investment?',
@@ -1287,7 +1267,7 @@ export class ScriptEngine {
       return finalize({
         handled: true,
         intent: 'DONT_KNOW_MOVED_ON',
-        response: `No worries, we'll note that as undecided. ${this.getQuestionPrompt(nextStep)}`,
+        response: `No worries, I'll mark that as undecided for now and we can come back to it. ${this.getQuestionPrompt(nextStep)}`,
         step: nextStep,
       });
     }

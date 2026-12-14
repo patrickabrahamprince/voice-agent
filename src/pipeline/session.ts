@@ -986,10 +986,19 @@ export class VoiceSession {
           const applied = this.scriptEngine.applyLlmSlots(llmTurn.slots, allowOverwrite, repairedForLlm);
           console.log(`[PrimaryLLM] intent=${llmTurn.intent} | updated=[${applied.updatedFields.join(',')}] | nextStep=${applied.nextStep}`);
 
+          let safeReply = llmTurn.reply || '';
+          if (!/\b(invest|investment|rental)\b/i.test(cleanedText)) {
+            safeReply = safeReply.replace(/\s*(?:for\s+)?investment(?:\s+purposes?)?/gi, '');
+          }
+          if (!/\b(self\s*use|to\s*live|living|family|parents)\b/i.test(cleanedText)) {
+            safeReply = safeReply.replace(/\s*(?:for\s+)?self\s*use/gi, '');
+          }
+          safeReply = safeReply.replace(/\s+([.,!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+
           const finalResp = applied.nextStep === ScriptStep.COMPLETED
             ? this.scriptEngine.getClosingSummary()
-            : (llmTurn.reply
-                ? `${llmTurn.reply} ${this.scriptEngine.getRepeatPromptForCurrentStep()}`
+            : (safeReply
+                ? `${safeReply} ${this.scriptEngine.getRepeatPromptForCurrentStep()}`
                 : this.scriptEngine.getRepeatPromptForCurrentStep());
 
           this.conversationHistory.push({ role: 'user', content: cleanedText });
