@@ -78,16 +78,12 @@ export class LLMPipeline {
   private groq: Groq | null = null;
   private model: string = 'qwen/qwen3.8-27b';
 
-  /**
-   * Adaptive fallback for natural/unusual caller sentences:
-   * extracts any real-estate slots mentioned + produces a concise 1-sentence acknowledgment.
-   * Returns null on timeout/error so deterministic ScriptEngine fallback still works.
-   */
-  async extractAdaptiveUnderstanding(
+  async runAdaptiveTurn(
     userText: string,
     currentData: Record<string, any>,
-    currentQuestion: string
-  ): Promise<{ slots: Record<string, string | null>; reply: string } | null> {
+    currentQuestion: string,
+    history: ChatMessage[] = []
+  ): Promise<{ intent: string; slots: Record<string, string | null>; reply: string } | null> {
     const sarvamKey = process.env.SARVAM_API_KEY;
     const openRouterKey = process.env.OPENROUTER_API_KEY;
     const useSarvam = !sarvamCircuitBreaker.isExhausted && !!sarvamKey && sarvamKey !== 'your_sarvam_api_key_here';
@@ -99,12 +95,32 @@ export class LLMPipeline {
       .map(([k, v]) => `${k}=${v}`)
       .join(', ');
 
-    const prompt = `Extract any real-estate buyer details from the user's message and give a 1-sentence warm acknowledgment (<= 14 words, NO questions, NO invented project names/prices/RERA).
+    const recentContext = history
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .slice(-4)
+      .map((m) => `${m.role === 'user' ? 'Caller' : 'Nisha'}: ${m.content || ''}`)
+      .join('\n');
+
+    const prompt = `You are Nisha Prasad, a warm Indian Real Estate Property Advisor on a phone call.
+Understand the caller's natural speech, extract ALL buyer details mentioned (even out of order), and write a brief natural 1-sentence acknowledgment.
+
+RULES:
+- NEVER invent project names, prices, RERA status, possession dates, or amenities. If asked about projects/prices, say our advisor will share exact details.
+- NEVER repeat profanity/insults; if caller is angry/frustrated, apologize warmly ("Sorry about that...").
+- If caller corrects a previous detail ("no, I said...", "actually..."), set intent="CORRECTION" and put the corrected value in slots.
+- If caller gives a range (e.g. "2000 to 3000 sq ft", "60 to 70 lakhs", "4 to 5 bedrooms"), keep the full range ("2000-3000 sq ft", "60 to 70 Lakhs", "4-5 BHK").
+- NEVER put a BHK number as sizeInMind ("3 BHK" is bedrooms=3 BHK, propertyType=Apartment, NOT sizeInMind).
+- If propertyType is Plot, do NOT fill constructionStatus.
+- reply MUST be <= 15 words, natural, and MUST NOT ask any question (the system appends the next unanswered question).
+
 Already captured: [${alreadyCaptured || 'none'}]
-Current question: "${currentQuestion}"
-User said: "${userText}"
-Return strict JSON only:
-{"slots":{"propertyType":null,"bedrooms":null,"sizeInMind":null,"purpose":null,"budget":null,"preferredLocation":null,"constructionStatus":null,"bookingTimeline":null,"bestTimeToReach":null},"reply":"..."}`;
+Current question asked: "${currentQuestion}"
+Recent dialogue:
+${recentContext || '(start of call)'}
+Caller just said: "${userText}"
+
+Return strict JSON ONLY:
+{"intent":"ANSWER|CORRECTION|QUESTION_BACK|ANGER|EXPLAIN|CHITCHAT","slots":{"propertyType":null,"bedrooms":null,"sizeInMind":null,"purpose":null,"budget":null,"preferredLocation":null,"constructionStatus":null,"bookingTimeline":null,"bestTimeToReach":null},"reply":"..."}`;
 
     const callEndpoint = async (url: string, apiKey: string, model: string): Promise<string | null> => {
       const res = await fetch(url, {
@@ -117,9 +133,9 @@ Return strict JSON only:
           model,
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.1,
-          max_tokens: 180,
+          max_tokens: 220,
         }),
-        signal: AbortSignal.timeout(1400),
+        signal: AbortSignal.timeout(1800),
       });
       if (!res.ok) return null;
       const data: any = await res.json();
@@ -141,14 +157,26 @@ Return strict JSON only:
       const parsed = JSON.parse(jsonMatch[0]);
       if (!parsed || typeof parsed !== 'object') return null;
 
+      const intent = typeof parsed.intent === 'string' ? parsed.intent.toUpperCase() : 'ANSWER';
       const slots = parsed.slots && typeof parsed.slots === 'object' ? parsed.slots : {};
       let reply = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
-      // Strip any accidental question marks or trailing questions from reply
       reply = reply.replace(/\?.*$/, '.').trim();
-      return { slots, reply };
+      return { intent, slots, reply };
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Backwards-compatible wrapper.
+   */
+  async extractAdaptiveUnderstanding(
+    userText: string,
+    currentData: Record<string, any>,
+    currentQuestion: string
+  ): Promise<{ slots: Record<string, string | null>; reply: string } | null> {
+    const res = await this.runAdaptiveTurn(userText, currentData, currentQuestion);
+    return res ? { slots: res.slots, reply: res.reply } : null;
   }
 
   constructor() {

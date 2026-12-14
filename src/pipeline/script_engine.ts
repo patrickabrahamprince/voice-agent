@@ -667,7 +667,10 @@ export class ScriptEngine {
   /**
    * Safely applies LLM-extracted slots ONLY to currently empty fields, validating and normalizing each value.
    */
-  public applyLlmSlots(slots: Record<string, string | null | undefined>): {
+  public applyLlmSlots(
+    slots: Record<string, string | null | undefined>,
+    allowOverwrite: boolean = false
+  ): {
     updatedFields: string[];
     nextStep: ScriptStep;
     nextQuestion: string;
@@ -677,7 +680,7 @@ export class ScriptEngine {
       typeof v === 'string' && !containsProfanity(v) ? sanitizeInput(v).trim() : '';
 
     const prop = clean(slots.propertyType);
-    if (!this.data.propertyType && prop) {
+    if ((!this.data.propertyType || allowOverwrite) && prop) {
       if (/\b(plot|land)\b/i.test(prop) && /\b(apartment|flat)\b/i.test(prop)) {
         this.data.propertyType = 'Plot / Apartment';
         updatedFields.push('propertyType');
@@ -694,7 +697,7 @@ export class ScriptEngine {
     }
 
     const bhk = clean(slots.bedrooms);
-    if (!this.data.bedrooms && bhk) {
+    if ((!this.data.bedrooms || allowOverwrite) && bhk) {
       const rangeM = bhk.match(/(\d+)\s*(?:to|-)\s*(\d+)/);
       const singleM = bhk.match(/(\d+)/);
       if (rangeM) {
@@ -710,13 +713,13 @@ export class ScriptEngine {
     }
 
     const size = clean(slots.sizeInMind);
-    if (!this.data.sizeInMind && size && size.length <= 30) {
+    if ((!this.data.sizeInMind || allowOverwrite) && size && size.length <= 30) {
       this.data.sizeInMind = size;
       updatedFields.push('sizeInMind');
     }
 
     const purpose = clean(slots.purpose);
-    if (!this.data.purpose && purpose) {
+    if ((!this.data.purpose || allowOverwrite) && purpose) {
       if (/both/i.test(purpose)) {
         this.data.purpose = 'Both';
         updatedFields.push('purpose');
@@ -730,7 +733,7 @@ export class ScriptEngine {
     }
 
     const budget = clean(slots.budget);
-    if (!this.data.budget && budget && budget.length <= 30) {
+    if ((!this.data.budget || allowOverwrite) && budget && budget.length <= 30) {
       const normB = normalizeBudgetSpeech(budget);
       const crM = normB.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*crore/i) || normB.match(/(\d+(?:\.\d+)?)\s*crore/i);
       const lkM = normB.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*lakh/i) || normB.match(/(\d+(?:\.\d+)?)\s*lakh/i);
@@ -744,14 +747,14 @@ export class ScriptEngine {
     }
 
     const loc = clean(slots.preferredLocation);
-    if (!this.data.preferredLocation && loc && loc.length <= 40) {
+    if ((!this.data.preferredLocation || allowOverwrite) && loc && loc.length <= 40) {
       const locInfo = normalizeLocation(repairRealEstateStt(loc));
       this.data.preferredLocation = locInfo.canonical || loc;
       updatedFields.push('preferredLocation');
     }
 
     const status = clean(slots.constructionStatus);
-    if (!this.data.constructionStatus && status) {
+    if ((!this.data.constructionStatus || allowOverwrite) && status) {
       if (/ready/i.test(status)) {
         this.data.constructionStatus = 'Ready to move in';
         updatedFields.push('constructionStatus');
@@ -765,18 +768,22 @@ export class ScriptEngine {
     }
 
     const timeline = clean(slots.bookingTimeline);
-    if (!this.data.bookingTimeline && timeline && timeline.length <= 35) {
+    if ((!this.data.bookingTimeline || allowOverwrite) && timeline && timeline.length <= 35) {
       this.data.bookingTimeline = timeline;
       updatedFields.push('bookingTimeline');
     }
 
     const bestTime = clean(slots.bestTimeToReach);
-    if (!this.data.bestTimeToReach && bestTime && bestTime.length <= 35) {
+    if ((!this.data.bestTimeToReach || allowOverwrite) && bestTime && bestTime.length <= 35) {
       this.data.bestTimeToReach = bestTime;
       updatedFields.push('bestTimeToReach');
     }
 
-    if (updatedFields.length > 0 && this.currentStep > ScriptStep.GREETING && this.currentStep < ScriptStep.COMPLETED) {
+    if (this.currentStep === ScriptStep.CONFIRM_INTEREST && updatedFields.length > 0) {
+      this.data.isLooking = true;
+    }
+
+    if (updatedFields.length > 0 && this.currentStep >= ScriptStep.CONFIRM_INTEREST && this.currentStep < ScriptStep.COMPLETED) {
       this.currentStep = this.getNextUnansweredStep();
     }
 
@@ -785,6 +792,55 @@ export class ScriptEngine {
       nextStep: this.currentStep,
       nextQuestion: this.getQuestionPrompt(this.currentStep),
     };
+  }
+
+  public getClosingSummary(): string {
+    const summaryParts = [
+      this.data.propertyType ? this.data.propertyType : null,
+      this.data.bedrooms ? this.data.bedrooms : null,
+      this.data.sizeInMind ? this.data.sizeInMind.replace('-', ' to ') : null,
+      this.data.budget ? `budget ${this.data.budget.replace('-', ' to ')}` : null,
+      this.data.preferredLocation ? this.data.preferredLocation : null,
+      this.data.bookingTimeline ? `looking ${this.data.bookingTimeline}` : null,
+    ].filter(Boolean);
+    const confirmSummary = summaryParts.length > 0 ? ` Just to confirm - ${summaryParts.join(', ')}.` : '';
+    return `Perfect! We will reach out to you then.${confirmSummary} Thank you so much, and have a wonderful day! Goodbye.`;
+  }
+
+  /**
+   * 0ms hard safety & instant-intent guardrails that run BEFORE the primary LLM brain.
+   * Returns null if the turn should be handled by the primary LLM.
+   */
+  public checkHardGuardrails(userText: string): ScriptLineResult | null {
+    const rawUserInput = (userText || '').trim();
+    const raw = repairRealEstateStt(sanitizeInput(rawUserInput));
+    const text = raw.toLowerCase();
+
+    // 1. STOP / DND
+    const isExplicitDnd = /\b(dnd|do not disturb|do not call|don't call|dont call|never call|stop calling|stop wasting|shut up|stop|remove me|remove my number|delete my number|delete.*number|not interested|no need|don't want|dont want|unsubscribe|trai|report you|don't ever call|dont ever call|mat call karo|phone mat karo|nahi chahiye|nahin chahiye)\b/i.test(rawUserInput.toLowerCase());
+    if (isExplicitDnd) {
+      return this.getNextScriptLine(userText);
+    }
+
+    // 2. TRANSFER / CALLBACK / BUSY / ALREADY_BOUGHT / BROKER / REPEAT / LANGUAGE_SWITCH
+    const hasCallbackPhrase = /\b(call me (?:back|later|tomorrow|today|after|in|at|around|evening|morning|afternoon|\d)|call me\b(?!\s+[a-z]{2,10}$)|call back|callback|call later|call tomorrow|call.*evening|call.*morning|your agent.*call|agent.*call me|have.*call me|give me a call|have someone call)\b/i.test(text);
+    const hasTransferPhrase = /\b(talk to.*human|real person|connect\s+(?:me\s+)?to|transfer|human agent|manager|senior|someone senior|let me talk)\b/i.test(text);
+    const isBusy = /\b(i am busy|i'm busy|im busy|busy|driving|in a meeting|in meeting|can't talk|cant talk|talk later|not a good time|not.*good time|in office|some other time|baad mein)\b/i.test(text);
+    const isBoughtOrBroker = /\b(already bought|already purchased|already.*flat|already.*booked|bought.*already|i am.*broker|i'm.*broker|im.*broker|i am.*agent|i'm.*agent|im.*agent|i am.*dealer|channel partner)\b/i.test(text);
+    const isRepeat = /\b(repeat|say that again|say again|tell again|tell me again|speak again|what did you say|what did u say|what was that|what did you tell|what did you ask|pardon|pardon me|come again|didn't hear|didnt hear|did not hear|didn't catch|didnt catch|can't hear|cant hear|could you repeat|can you repeat|can u repeat|please repeat|repeat please|repeat that|repeat question|ask again|once more|(?:one|1) more time|excuse me|phir se bolo|dobara bolo|kya bola|dobara bataiye|phir se bataiye)\b/i.test(text) || /^(what|sorry|huh)\??$/i.test(text.trim());
+    const langMatch = text.match(/\b(hindi|kannada|tamil|telugu|malayalam)\b(?!\s*(?:sandra|chandra|halli|pur|nagar|road|layout))/i);
+    const isLangSwitch = !!(langMatch && (/\b(speak|talk|bolo|know|switch|continue|reply|respond)\b/i.test(text) || /\b(?:hindi|kannada|tamil|telugu|malayalam)\s+(?:only|please)\b/i.test(text)));
+
+    if (hasTransferPhrase || hasCallbackPhrase || isBusy || isBoughtOrBroker || isRepeat || isLangSwitch) {
+      return this.getNextScriptLine(userText);
+    }
+
+    // 3. Explicit "no" on CONFIRM_INTEREST (not interested in looking)
+    if (this.currentStep === ScriptStep.CONFIRM_INTEREST && /^\s*(no|nope|nah|not looking|no investment)\b/i.test(text) && !/\b(i said|i told|i shared|i meant)\b/i.test(text)) {
+      return this.getNextScriptLine(userText);
+    }
+
+    return null;
   }
 
   /**

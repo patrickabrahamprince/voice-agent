@@ -969,8 +969,87 @@ export class VoiceSession {
         return handoffLine;
       }
 
-      // 3. Deterministic Script Engine Progression (with Intent Layer)
-      const scriptResult = this.scriptEngine.getNextScriptLine(cleanedText);
+      // 3. Hard Safety & Instant-Intent Guardrails (0ms), then Primary Adaptive LLM Brain with ScriptEngine fallback
+      const guardrailResult = this.scriptEngine.checkHardGuardrails(cleanedText);
+      if (!guardrailResult) {
+        const repairedForLlm = repairRealEstateStt(cleanedText);
+        const currentQ = this.scriptEngine.getRepeatPromptForCurrentStep();
+        const llmTurn = await llmPipeline.runAdaptiveTurn(
+          repairedForLlm,
+          this.scriptEngine.getData(),
+          currentQ,
+          this.conversationHistory
+        );
+
+        if (llmTurn) {
+          const allowOverwrite = llmTurn.intent === 'CORRECTION';
+          const applied = this.scriptEngine.applyLlmSlots(llmTurn.slots, allowOverwrite);
+          console.log(`[PrimaryLLM] intent=${llmTurn.intent} | updated=[${applied.updatedFields.join(',')}] | nextStep=${applied.nextStep}`);
+
+          const finalResp = applied.nextStep === ScriptStep.COMPLETED
+            ? this.scriptEngine.getClosingSummary()
+            : (llmTurn.reply
+                ? `${llmTurn.reply} ${this.scriptEngine.getRepeatPromptForCurrentStep()}`
+                : this.scriptEngine.getRepeatPromptForCurrentStep());
+
+          this.conversationHistory.push({ role: 'user', content: cleanedText });
+          this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
+          await this.speakText(finalResp);
+          this.conversationHistory.push({ role: 'assistant', content: finalResp });
+          this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${finalResp}`);
+
+          const d = this.scriptEngine.getData();
+          if (this.qualifier) {
+            this.qualifier.applyScriptData(d);
+            const state = this.qualifier.getState();
+            callEventsBroadcaster.broadcast({
+              type: 'lead_update',
+              streamSid: this.streamSid,
+              callerNumber: this.callerNumber,
+              timestamp: new Date().toISOString(),
+              data: {
+                config: state.config,
+                budget: state.budget,
+                intent: state.intent,
+                location: state.preferredLocation,
+                callerName: state.callerName,
+                followUpTime: state.followUpTime,
+                isQualified: state.isQualified,
+                leadQuality: state.leadQuality,
+              },
+            });
+            const nowMs = Date.now();
+            if (nowMs - this.lastSheetsSyncAt >= 5000) {
+              this.lastSheetsSyncAt = nowMs;
+              this.qualifier.syncLeadRecord(undefined, this.fullTranscriptLines.join('\n')).catch(() => {});
+            }
+          }
+
+          if (this.callId) {
+            try {
+              updateCall(
+                this.callId,
+                Math.round((Date.now() - this.startTime) / 1000),
+                this.fullTranscriptLines.join('\n'),
+                `In-progress qualification call (${d.propertyType || 'Real Estate'})`
+              );
+            } catch {}
+          }
+
+          if (applied.nextStep === ScriptStep.COMPLETED) {
+            const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 400);
+            setTimeout(async () => {
+              await this.closeSession('Qualification Script Completed', 'Agent', '4000');
+            }, waitMs);
+          } else {
+            this.armDeadAirTimer();
+          }
+          return finalResp;
+        }
+      }
+
+      // Deterministic Script Engine (used for hard guardrails OR when LLM times out/is offline)
+      const scriptResult = guardrailResult || this.scriptEngine.getNextScriptLine(cleanedText);
       if (scriptResult && scriptResult.intent === 'STOP_DND') {
         markNumberDnd(this.callerNumber, cleanedText);
         if (this.qualifier) this.qualifier.markDnd();
