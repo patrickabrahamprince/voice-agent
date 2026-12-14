@@ -291,7 +291,7 @@ export async function synthesizeNeuralSpeech(
           speech_sample_rate: 24000,
           pace: 1.05,
         }),
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(2500),
       });
 
       if (res.ok) {
@@ -688,7 +688,7 @@ export async function synthesizeTelephonyMulaw(
           speech_sample_rate: 8000,
           pace: 1.0,
         }),
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(2500),
       });
 
       if (res.ok) {

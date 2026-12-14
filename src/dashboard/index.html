@@ -4327,10 +4327,7 @@
           `;
         }
 
-        // Render on Live Feed (Tab 0) as well
-        if (typeof appendLiveBubble === 'function') {
-          appendLiveBubble('agent', 'Nisha Prasad', greeting, '+0.0s');
-        }
+      // Live Feed receives Nisha's greeting via SSE agent_speaking; avoid duplicate bubble here
 
         const audioEnabled = isAudioActive();
         if (data.greetingAudioBase64 && audioEnabled && isSarvamActive()) {
@@ -4476,10 +4473,7 @@
             box.scrollTop = box.scrollHeight;
           }
 
-          // Also render on Tab 0 Live Feed
-          if (typeof appendLiveBubble === 'function') {
-            appendLiveBubble('agent', 'Nisha Prasad', reply);
-          }
+          // Live Feed receives Nisha's reply via SSE agent_speaking; avoid duplicate bubble here
 
           if (data.audioBase64 && audioEnabled && isSarvamActive()) {
             playBundledAudio(data.audioBase64, data.audioContentType, reply);
