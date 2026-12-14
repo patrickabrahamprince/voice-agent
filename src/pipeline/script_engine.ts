@@ -1633,8 +1633,12 @@ export class ScriptEngine {
           currentQuestion: 'Any particular size in mind?',
         };
       }
-      const hasSize = /\b(\d+|big|small|compact|spacious|large|any|standard|not sure|dont know|don't know|anything|nothing|nothing in mind|no idea|no preference|open|flexible|whatever)\b/i.test(text);
-      if (!hasSize && /\b(sq\s*ft|sqft|sft|square\s*feet|feet)\b/i.test(text) && this.clarificationRetriesOnStep < 1) {
+      this.extractInlineEntities(raw);
+      const sizeOnlyRaw = raw.replace(/\b\d+(?:\.\d+)?\s*(?:bhk|bed(?:room)?s?|cr|crore|crores|lakh|lakhs|lac|lacs)\b/gi, '');
+      const sizeOnlyText = sizeOnlyRaw.toLowerCase();
+      const hasSize = /\b(\d{3,}|big|small|compact|spacious|large|any|standard|not sure|dont know|don't know|anything|nothing|nothing in mind|no idea|no preference|open|flexible|whatever)\b/i.test(sizeOnlyText) ||
+        /\b\d+\s*(?:sq\s*ft|sqft|sft|square\s*feet|feet|sq\s*yd|sqyd)\b/i.test(sizeOnlyText);
+      if (!hasSize && /\b(sq\s*ft|sqft|sft|square\s*feet|feet)\b/i.test(sizeOnlyText) && this.clarificationRetriesOnStep < 1) {
         this.clarificationRetriesOnStep++;
         return {
           handled: true,
@@ -1651,19 +1655,28 @@ export class ScriptEngine {
           currentQuestion: 'Any particular size in mind?',
         };
       }
+      if (!hasSize && this.clarificationRetriesOnStep < 1) {
+        this.clarificationRetriesOnStep++;
+        const locNote = this.data.preferredLocation ? `${this.data.preferredLocation}, got it. ` : '';
+        return {
+          handled: true,
+          response: `${locNote}Any particular size in square feet, such as 1,200 or 1,800 sq ft?`,
+          step: this.currentStep,
+        };
+      }
 
       let ack = 'Understood!';
-      if (/\b(any|anything|nothing|nothing in mind|no preference|not sure|dont know|don't know|no idea|open|standard|flexible|whatever)\b/i.test(text)) {
+      if (/\b(any|anything|nothing|nothing in mind|no preference|not sure|dont know|don't know|no idea|open|standard|flexible|whatever)\b/i.test(sizeOnlyText)) {
         this.data.sizeInMind = 'Flexible';
         ack = 'Flexible on the size, got it!';
-      } else if (/\d+/.test(text)) {
-        const rangeMatch = raw.match(/(\d+[\d,]*)\s*(?:to|-|–|and)\s*(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|feet|sq\s*yd|sqyd)?/i);
-        const numMatch = raw.match(/(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|feet|sq\s*yd|sqyd)?/i);
+      } else if (/\d+/.test(sizeOnlyText)) {
+        const rangeMatch = sizeOnlyRaw.match(/(\d+[\d,]*)\s*(?:to|-|–|and)\s*(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|feet|sq\s*yd|sqyd)?/i);
+        const numMatch = sizeOnlyRaw.match(/(\d+[\d,]*)\s*(sq\s*ft|sqft|sft|square\s*feet|feet|sq\s*yd|sqyd)?/i);
         if (rangeMatch) {
           const unit = rangeMatch[3] && /yd/i.test(rangeMatch[3]) ? 'sq yd' : 'sq ft';
           this.data.sizeInMind = `${rangeMatch[1].replace(/,/g, '')}-${rangeMatch[2].replace(/,/g, '')} ${unit}`;
           ack = `${rangeMatch[1].replace(/,/g, '')} to ${rangeMatch[2].replace(/,/g, '')} ${unit}, is that right?`;
-        } else if (numMatch && numMatch[1]) {
+        } else if (numMatch && numMatch[1] && (numMatch[2] || parseInt(numMatch[1].replace(/,/g, ''), 10) >= 100)) {
           const unit = numMatch[2] && /yd/i.test(numMatch[2]) ? 'sq yd' : 'sq ft';
           this.data.sizeInMind = `${numMatch[1].replace(/,/g, '')} ${unit}`;
           ack = `${this.data.sizeInMind}, noted!`;
