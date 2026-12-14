@@ -613,7 +613,10 @@ export class ScriptEngine {
       }
     }
 
-    if (!this.data.sizeInMind || allowOverwrite) {
+    if ((!this.data.sizeInMind || allowOverwrite) && /\b(whatever\s*(?:comes|fits|works)?|jo bhi aaye)\b/i.test(lower)) {
+      this.data.sizeInMind = 'Flexible';
+      count++;
+    } else if (!this.data.sizeInMind || allowOverwrite) {
       const sizeRangeMatch = normalized.match(/\b(\d+[\d,]*)\s*(?:to|-|–|and)\s*(\d+[\d,]*)\s*(sq\.?\s*ft\.?|sqft|sft|square\s*feet|sq\.?\s*yd\.?|sqyd|feet)\b/i);
       const sizeMatch = normalized.match(/\b(\d+[\d,]*)\s*(sq\.?\s*ft\.?|sqft|sft|square\s*feet|sq\.?\s*yd\.?|sqyd)\b/i);
       if (sizeRangeMatch) {
@@ -869,6 +872,19 @@ export class ScriptEngine {
 
     if (this.currentStep === ScriptStep.CONFIRM_INTEREST && updatedFields.length > 0) {
       this.data.isLooking = true;
+    }
+
+    if (rawUtterance) {
+      if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind && /\b(whatever(?:\s+(?:comes|fits|works))?|jo bhi aaye|anything is fine|any size)\b/i.test(rawUtterance)) {
+        this.data.sizeInMind = 'Flexible';
+        updatedFields.push('sizeInMind');
+      } else if (this.currentStep === ScriptStep.Q5_BUDGET && !this.data.budget && /\b(whatever\s*budget|any budget|no budget|flexible)\b/i.test(rawUtterance)) {
+        this.data.budget = 'Flexible';
+        updatedFields.push('budget');
+      } else if (this.currentStep === ScriptStep.Q6_LOCATION && !this.data.preferredLocation && /\b(anywhere(?:\s+is\s+fine)?|whatever location|any location)\b/i.test(rawUtterance)) {
+        this.data.preferredLocation = 'Flexible';
+        updatedFields.push('preferredLocation');
+      }
     }
 
     if (updatedFields.length > 0 && this.currentStep >= ScriptStep.CONFIRM_INTEREST && this.currentStep < ScriptStep.COMPLETED) {

@@ -693,7 +693,7 @@ let nextId = 1;
       fn: () => {
         const s1 = sanitizeBeforeTts("Got it, I'll note that you're looking for a 3-way option. I a");
         const s2 = sanitizeBeforeTts('Hi a');
-        return s1 === 'Sorry, could you say that again?' && s2 === 'Sorry, could you say that again?';
+        return s1 === "Sorry, didn't catch that - could you say again?" && s2 === "Sorry, didn't catch that - could you say again?";
       },
     },
   ];

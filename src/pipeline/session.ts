@@ -32,7 +32,7 @@ export function sanitizeBeforeTts(rawText: string): string {
   const endsWithSingleLetter = /\s+[a-zA-Z]$/.test(text);
   const endsMidClauseWithoutPunct = !/[.!?]$/.test(text) && /\b(?:i\s+a|i|am|is|are|the|a|an|for|in|to|of|with|that|this)$/i.test(text);
   if (text.length < 10 || endsWithSingleLetter || endsMidClauseWithoutPunct) {
-    return 'Sorry, could you say that again?';
+    return "Sorry, didn't catch that - could you say again?";
   }
   return text;
 }
