@@ -1067,12 +1067,44 @@ export class VoiceSession {
         return response;
       }
 
-      // 4. Off-script or unhandled utterance -> Route to LLM to answer briefly and re-ask the current script question
+      // 4. Off-script or unhandled utterance -> Try adaptive LLM slot-extraction + reply first, then fallback to streaming LLM
       const currentQuestion = this.scriptEngine.getRepeatPromptForCurrentStep();
-      console.log(`[Session] Routing off-script query to LLM: "${cleanedText}" (Current question to re-ask: "${currentQuestion}")`);
+      console.log(`[Session] Routing off-script query to Adaptive LLM: "${cleanedText}" (Current question: "${currentQuestion}")`);
 
       this.conversationHistory.push({ role: 'user', content: cleanedText });
       this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] Caller: ${cleanedText}`);
+
+      const adaptive = await llmPipeline.extractAdaptiveUnderstanding(cleanedText, this.scriptEngine.getData(), currentQuestion);
+      if (adaptive) {
+        const applied = this.scriptEngine.applyLlmSlots(adaptive.slots);
+        if (applied.updatedFields.length > 0) {
+          console.log(`[AdaptiveLLM] Captured slots: ${applied.updatedFields.join(', ')} -> nextStep=${applied.nextStep}`);
+          if (this.qualifier) {
+            this.qualifier.applyScriptData(this.scriptEngine.getData());
+            const nowMs = Date.now();
+            if (nowMs - this.lastSheetsSyncAt >= 5000) {
+              this.lastSheetsSyncAt = nowMs;
+              this.qualifier.syncLeadRecord(undefined, this.fullTranscriptLines.join('\n')).catch(() => {});
+            }
+          }
+        }
+        const nextQ = this.scriptEngine.getRepeatPromptForCurrentStep();
+        const ack = adaptive.reply ? adaptive.reply.trim() : '';
+        const finalResp = applied.nextStep === ScriptStep.COMPLETED
+          ? (ack || 'Thank you so much for your time! Have a wonderful day. Goodbye!')
+          : (ack ? `${ack} ${nextQ}` : nextQ);
+
+        await this.speakText(finalResp);
+        this.conversationHistory.push({ role: 'assistant', content: finalResp });
+        this.fullTranscriptLines.push(`[${this.getElapsedSecStr()}] ${this.agentName}: ${finalResp}`);
+        if (applied.nextStep === ScriptStep.COMPLETED) {
+          const waitMs = Math.max(1200, this.agentSpeakingUntil - Date.now() + 400);
+          setTimeout(async () => {
+            await this.closeSession('Qualification Script Completed', 'Agent', '4000');
+          }, waitMs);
+        }
+        return finalResp;
+      }
 
       // Create AbortController for interruption support
       this.activeAbortController = new AbortController();

@@ -78,6 +78,79 @@ export class LLMPipeline {
   private groq: Groq | null = null;
   private model: string = 'qwen/qwen3.8-27b';
 
+  /**
+   * Adaptive fallback for natural/unusual caller sentences:
+   * extracts any real-estate slots mentioned + produces a concise 1-sentence acknowledgment.
+   * Returns null on timeout/error so deterministic ScriptEngine fallback still works.
+   */
+  async extractAdaptiveUnderstanding(
+    userText: string,
+    currentData: Record<string, any>,
+    currentQuestion: string
+  ): Promise<{ slots: Record<string, string | null>; reply: string } | null> {
+    const sarvamKey = process.env.SARVAM_API_KEY;
+    const openRouterKey = process.env.OPENROUTER_API_KEY;
+    const useSarvam = !sarvamCircuitBreaker.isExhausted && !!sarvamKey && sarvamKey !== 'your_sarvam_api_key_here';
+    const useOpenRouter = !!openRouterKey && openRouterKey !== 'your_openrouter_api_key_here';
+    if (!useSarvam && !useOpenRouter) return null;
+
+    const alreadyCaptured = Object.entries(currentData || {})
+      .filter(([k, v]) => k !== 'clientName' && k !== 'isLooking' && v !== null && v !== '')
+      .map(([k, v]) => `${k}=${v}`)
+      .join(', ');
+
+    const prompt = `Extract any real-estate buyer details from the user's message and give a 1-sentence warm acknowledgment (<= 14 words, NO questions, NO invented project names/prices/RERA).
+Already captured: [${alreadyCaptured || 'none'}]
+Current question: "${currentQuestion}"
+User said: "${userText}"
+Return strict JSON only:
+{"slots":{"propertyType":null,"bedrooms":null,"sizeInMind":null,"purpose":null,"budget":null,"preferredLocation":null,"constructionStatus":null,"bookingTimeline":null,"bestTimeToReach":null},"reply":"..."}`;
+
+    const callEndpoint = async (url: string, apiKey: string, model: string): Promise<string | null> => {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.1,
+          max_tokens: 180,
+        }),
+        signal: AbortSignal.timeout(1400),
+      });
+      if (!res.ok) return null;
+      const data: any = await res.json();
+      return data?.choices?.[0]?.message?.content || null;
+    };
+
+    try {
+      let rawContent: string | null = null;
+      if (useSarvam) {
+        rawContent = await callEndpoint('https://api.sarvam.ai/v1/chat/completions', sarvamKey!, 'sarvam-105b-conversations').catch(() => null);
+      }
+      if (!rawContent && useOpenRouter) {
+        rawContent = await callEndpoint('https://openrouter.ai/api/v1/chat/completions', openRouterKey!, 'meta-llama/llama-3.3-70b-instruct').catch(() => null);
+      }
+      if (!rawContent) return null;
+
+      const jsonMatch = rawContent.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) return null;
+      const parsed = JSON.parse(jsonMatch[0]);
+      if (!parsed || typeof parsed !== 'object') return null;
+
+      const slots = parsed.slots && typeof parsed.slots === 'object' ? parsed.slots : {};
+      let reply = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
+      // Strip any accidental question marks or trailing questions from reply
+      reply = reply.replace(/\?.*$/, '.').trim();
+      return { slots, reply };
+    } catch {
+      return null;
+    }
+  }
+
   constructor() {
     const sarvamKey = process.env.SARVAM_API_KEY;
     const groqKey = process.env.GROQ_API_KEY;

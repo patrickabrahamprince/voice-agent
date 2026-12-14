@@ -665,6 +665,129 @@ export class ScriptEngine {
   }
 
   /**
+   * Safely applies LLM-extracted slots ONLY to currently empty fields, validating and normalizing each value.
+   */
+  public applyLlmSlots(slots: Record<string, string | null | undefined>): {
+    updatedFields: string[];
+    nextStep: ScriptStep;
+    nextQuestion: string;
+  } {
+    const updatedFields: string[] = [];
+    const clean = (v: unknown): string =>
+      typeof v === 'string' && !containsProfanity(v) ? sanitizeInput(v).trim() : '';
+
+    const prop = clean(slots.propertyType);
+    if (!this.data.propertyType && prop) {
+      if (/\b(plot|land)\b/i.test(prop) && /\b(apartment|flat)\b/i.test(prop)) {
+        this.data.propertyType = 'Plot / Apartment';
+        updatedFields.push('propertyType');
+      } else if (/\b(plot|land)\b/i.test(prop)) {
+        this.data.propertyType = 'Plot';
+        updatedFields.push('propertyType');
+      } else if (/\bvilla\b/i.test(prop)) {
+        this.data.propertyType = 'Villa';
+        updatedFields.push('propertyType');
+      } else if (/\b(apartment|flat)\b/i.test(prop)) {
+        this.data.propertyType = 'Apartment';
+        updatedFields.push('propertyType');
+      }
+    }
+
+    const bhk = clean(slots.bedrooms);
+    if (!this.data.bedrooms && bhk) {
+      const rangeM = bhk.match(/(\d+)\s*(?:to|-)\s*(\d+)/);
+      const singleM = bhk.match(/(\d+)/);
+      if (rangeM) {
+        this.data.bedrooms = `${rangeM[1]}-${rangeM[2]} BHK`;
+        updatedFields.push('bedrooms');
+      } else if (singleM) {
+        this.data.bedrooms = `${singleM[1]} BHK`;
+        updatedFields.push('bedrooms');
+      } else if (/flexible|any/i.test(bhk)) {
+        this.data.bedrooms = 'Flexible';
+        updatedFields.push('bedrooms');
+      }
+    }
+
+    const size = clean(slots.sizeInMind);
+    if (!this.data.sizeInMind && size && size.length <= 30) {
+      this.data.sizeInMind = size;
+      updatedFields.push('sizeInMind');
+    }
+
+    const purpose = clean(slots.purpose);
+    if (!this.data.purpose && purpose) {
+      if (/both/i.test(purpose)) {
+        this.data.purpose = 'Both';
+        updatedFields.push('purpose');
+      } else if (/self|live|family|parent/i.test(purpose)) {
+        this.data.purpose = 'Self use';
+        updatedFields.push('purpose');
+      } else if (/invest|rent/i.test(purpose)) {
+        this.data.purpose = 'Investment';
+        updatedFields.push('purpose');
+      }
+    }
+
+    const budget = clean(slots.budget);
+    if (!this.data.budget && budget && budget.length <= 30) {
+      const normB = normalizeBudgetSpeech(budget);
+      const crM = normB.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*crore/i) || normB.match(/(\d+(?:\.\d+)?)\s*crore/i);
+      const lkM = normB.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*lakh/i) || normB.match(/(\d+(?:\.\d+)?)\s*lakh/i);
+      if (crM) {
+        this.data.budget = crM[2] ? `${crM[1]} to ${crM[2]} Crore` : `${crM[1]} Crore`;
+        updatedFields.push('budget');
+      } else if (lkM) {
+        this.data.budget = lkM[2] ? `${lkM[1]} to ${lkM[2]} Lakhs` : `${lkM[1]} Lakhs`;
+        updatedFields.push('budget');
+      }
+    }
+
+    const loc = clean(slots.preferredLocation);
+    if (!this.data.preferredLocation && loc && loc.length <= 40) {
+      const locInfo = normalizeLocation(repairRealEstateStt(loc));
+      this.data.preferredLocation = locInfo.canonical || loc;
+      updatedFields.push('preferredLocation');
+    }
+
+    const status = clean(slots.constructionStatus);
+    if (!this.data.constructionStatus && status) {
+      if (/ready/i.test(status)) {
+        this.data.constructionStatus = 'Ready to move in';
+        updatedFields.push('constructionStatus');
+      } else if (/under|construction|launch/i.test(status)) {
+        this.data.constructionStatus = 'Under construction';
+        updatedFields.push('constructionStatus');
+      } else if (/flexible|any|either/i.test(status)) {
+        this.data.constructionStatus = 'Flexible';
+        updatedFields.push('constructionStatus');
+      }
+    }
+
+    const timeline = clean(slots.bookingTimeline);
+    if (!this.data.bookingTimeline && timeline && timeline.length <= 35) {
+      this.data.bookingTimeline = timeline;
+      updatedFields.push('bookingTimeline');
+    }
+
+    const bestTime = clean(slots.bestTimeToReach);
+    if (!this.data.bestTimeToReach && bestTime && bestTime.length <= 35) {
+      this.data.bestTimeToReach = bestTime;
+      updatedFields.push('bestTimeToReach');
+    }
+
+    if (updatedFields.length > 0 && this.currentStep > ScriptStep.GREETING && this.currentStep < ScriptStep.COMPLETED) {
+      this.currentStep = this.getNextUnansweredStep();
+    }
+
+    return {
+      updatedFields,
+      nextStep: this.currentStep,
+      nextQuestion: this.getQuestionPrompt(this.currentStep),
+    };
+  }
+
+  /**
    * Returns the prompt question for repeating the current step.
    */
   public getRepeatPromptForCurrentStep(): string {
