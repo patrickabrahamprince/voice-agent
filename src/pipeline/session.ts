@@ -22,6 +22,7 @@ export function sanitizeBeforeTts(rawText: string): string {
   // Strip any hallucinated option or banned generic phrases
   text = text
     .replace(/I(?:'ll| will) note that you(?:'re| are) looking for a \d+[-\s]*(?:way|ways)[^.!?]*[.!?]?/gi, '')
+    .replace(/\bGot it,\s*I(?:'ll| will) note that it(?:'s| is)\.?/gi, '')
     .replace(/\b\d+[-\s]*(?:way|ways)\s*opt(?:ion)?\b/gi, '')
     .replace(/\b(?:open on purpose|noted on timeline|flexible on status)\b/gi, 'Got it')
     .replace(/\s{2,}/g, ' ')

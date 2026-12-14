@@ -124,9 +124,9 @@ export function normalizeRealEstateText(text: string): string {
   // -> "2 B H K"
   normalized = normalized.replace(/\b(\d+)\s*bhk(?:s)?\b/gi, '$1 B H K');
 
-  // 6. Square Feet Normalization: (e.g., "1500 sq ft", "1200 sqft")
-  // -> "1500 square feet"
-  normalized = normalized.replace(/\b(\d+)\s*(?:sq\.?\s*ft\.?|sqft)\b/gi, '$1 square feet');
+  // 6. Square Feet Normalization: (e.g., "1500 sq ft", "1600+ sq ft", "sq.ft.")
+  // -> "square feet"
+  normalized = normalized.replace(/\b(?:sq\.?\s*ft\.?|sqft)\b/gi, 'square feet');
 
   // 7. Time Normalization: (e.g., "11 AM", "4 PM") -> "11 A M", "4 P M"
   normalized = normalized
