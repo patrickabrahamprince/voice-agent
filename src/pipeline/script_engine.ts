@@ -213,8 +213,7 @@ export function getTimeOfDayGreeting(): string {
 }
 
 export function getScriptGreeting(_fullName?: string): string {
-  const tod = getTimeOfDayGreeting().toLowerCase();
-  return `Hi, ${tod}! I'm Nisha Prasad, Property Advisor. Just wanted to know, are you currently looking for any investment options in Real Estate?`;
+  return 'Hi, I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?';
 }
 
 export interface QualificationData {
@@ -1153,7 +1152,7 @@ export class ScriptEngine {
       return finalize({
         handled: true,
         intent: 'CONTEXT_RECALL',
-        response: `For ${last.value}, our advisor will share exact options and pricing. ${this.getRepeatPromptForCurrentStep()}`,
+        response: `For ${last.value}, our team can provide exact options and pricing. ${this.getRepeatPromptForCurrentStep()}`,
         step: this.currentStep,
       });
     }
@@ -1557,7 +1556,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: getScriptGreeting(this.data.clientName),
         };
@@ -1590,7 +1589,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Are you currently looking for any investment options in Real Estate?',
         };
@@ -1645,7 +1644,7 @@ export class ScriptEngine {
         case ScriptStep.Q4_PURPOSE:
           return {
             handled: true,
-            response: 'Would that be for your self use, or for investment?',
+            response: 'Would that be for your self use, or for investing?',
             step: this.currentStep,
           };
         case ScriptStep.Q5_BUDGET:
@@ -1688,7 +1687,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Are you looking for an apartment, plot or villas?',
         };
@@ -1814,7 +1813,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'How many bedrooms are you looking for?',
         };
@@ -1905,7 +1904,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Any particular size in mind?',
         };
@@ -1927,7 +1926,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Any particular size in mind?',
         };
@@ -1991,7 +1990,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Is it for self use or investment?',
         };
@@ -2039,7 +2038,7 @@ export class ScriptEngine {
           return {
             handled: false,
             intent: 'QUESTION_BACK',
-            response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+            response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
             step: this.currentStep,
             currentQuestion: 'May I know your budget?',
           };
@@ -2116,7 +2115,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Which location do you prefer?',
         };
@@ -2176,7 +2175,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'Are you looking for ready to move in or under construction?',
         };
@@ -2190,10 +2189,10 @@ export class ScriptEngine {
         };
       }
 
-      let ack = 'Flexible on status, got it.';
+      let ack = 'Open to either construction status, got it.';
       if (/\b(any|either|both|no preference|flexible|dont mind|don't mind)\b/i.test(text)) {
         this.data.constructionStatus = 'Flexible';
-        ack = 'Flexible on status, got it.';
+        ack = 'Open to either construction status, got it.';
       } else if (text.includes('ready')) {
         this.data.constructionStatus = 'Ready to move in';
         ack = 'Ready to move in, got it.';
@@ -2219,7 +2218,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'How soon are you looking to book?',
         };
@@ -2260,7 +2259,7 @@ export class ScriptEngine {
         return {
           handled: false,
           intent: 'QUESTION_BACK',
-          response: `Good question - our advisor will share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
+          response: `Good question - our team can share exact details on that. For now, ${this.getRepeatPromptForCurrentStep()}`,
           step: this.currentStep,
           currentQuestion: 'May I know what is the best time for us to reach you at?',
         };
@@ -2268,7 +2267,7 @@ export class ScriptEngine {
       if (!hasTime) {
         return {
           handled: true,
-          response: 'Our advisor will share all project details with you. What time works best for them to call you?',
+          response: 'Our team can share all project details with you. What time works best for them to call you?',
           step: this.currentStep,
         };
       }

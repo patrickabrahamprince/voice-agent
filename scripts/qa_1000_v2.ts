@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import { ScriptEngine, ScriptStep, repairRealEstateStt, normalizeBudgetSpeech } from '../src/pipeline/script_engine.js';
+import { ScriptEngine, ScriptStep, repairRealEstateStt, normalizeBudgetSpeech, getScriptGreeting } from '../src/pipeline/script_engine.js';
+import { sanitizeBeforeTts } from '../src/pipeline/session.js';
 
 interface TestCase {
   id: number;
@@ -482,6 +483,283 @@ let nextId = 1;
 }
 
 // Run all 1000
+// ============================================================================
+// 8. PERMANENT LIVE-CALL REGRESSION SUITE (26 cases: Correction, Recall, 3-way, DONT_KNOW)
+// ============================================================================
+{
+  // 8 Correction cases (Thanisandra x3, Range x2, Change-to x2, No-i-said x1)
+  const corrCases: Array<{ desc: string; fn: () => boolean }> = [
+    {
+      desc: 'Correction Thanisandra 1 (no, i said anywhere near tani sandra)',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q8_BOOKING_TIMELINE);
+        const r = e.getNextScriptLine('no, i said anywhere near tani sandra');
+        return (e.getData().preferredLocation || '').includes('Thanisandra') && r.response.includes('Sorry') && r.step === ScriptStep.Q8_BOOKING_TIMELINE;
+      },
+    },
+    {
+      desc: 'Correction Thanisandra 2 (no, i said anywhere near thani sandra, north bangalore)',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q7_CONSTRUCTION_STATUS);
+        const r = e.getNextScriptLine('no, i said anywhere near thani sandra, north bangalore');
+        return e.getData().preferredLocation === 'Thanisandra, North Bangalore' && r.response.includes('Sorry') && r.step === ScriptStep.Q7_CONSTRUCTION_STATUS;
+      },
+    },
+    {
+      desc: 'Correction Thanisandra 3 (Whitefield -> No, Thanisandra)',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q6_LOCATION);
+        e.getNextScriptLine('Whitefield');
+        e.getNextScriptLine('No, Thanisandra');
+        return (e.getData().preferredLocation || '').includes('Thanisandra') && !e.getClosingSummary().includes('Whitefield');
+      },
+    },
+    {
+      desc: 'Correction Range 1 (no, i shared anywhere between 2000 to 3000 square feet)',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q3_SIZE);
+        const r = e.getNextScriptLine('no, i shared anywhere between 2000 to 3000 square feet');
+        return e.getData().sizeInMind === '2000-3000 sq ft' && r.response.includes('Sorry') && r.step === ScriptStep.Q3_SIZE;
+      },
+    },
+    {
+      desc: 'Correction Range 2 (2x in a row stays on size Q)',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q3_SIZE);
+        const r1 = e.getNextScriptLine('no, i said 2000 to 3000 sq ft');
+        const r2 = e.getNextScriptLine('no, i meant 2500 to 3500 sq ft');
+        return r1.step === ScriptStep.Q3_SIZE && r2.step === ScriptStep.Q3_SIZE && e.getData().sizeInMind === '2500-3500 sq ft';
+      },
+    },
+    {
+      desc: 'Correction Change-to 1 (Whitefield -> Change it to HSR)',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q6_LOCATION);
+        e.getNextScriptLine('Whitefield');
+        const r = e.getNextScriptLine('Change it to HSR');
+        return (e.getData().preferredLocation || '').includes('HSR') && /changing location from Whitefield.*to HSR/i.test(r.response);
+      },
+    },
+    {
+      desc: 'Correction Change-to 2 (2 Cr -> Change it to 1.5 Cr)',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q5_BUDGET);
+        e.getNextScriptLine('2 Cr');
+        const r = e.getNextScriptLine('Change it to 1.5 Cr');
+        return e.getData().budget === '1.5 Crore' && /changing budget from 2 Crore to 1\.5 Crore/i.test(r.response);
+      },
+    },
+    {
+      desc: 'Correction No-i-said (no no I said 3 BHK Yelahanka)',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q3_SIZE);
+        const r = e.getNextScriptLine('no, i said 3 BHK Yelahanka');
+        return e.getData().bedrooms === '3 BHK' && (e.getData().preferredLocation || '').includes('Yelahanka') && r.response.includes('Sorry');
+      },
+    },
+  ];
+  for (const c of corrCases) {
+    cases.push({
+      id: nextId++,
+      category: '8. Permanent Live-Call Regression',
+      run: () => (c.fn() ? { pass: true } : { pass: false, reason: c.desc }),
+    });
+  }
+
+  // 8 Recall cases
+  const recallCases: Array<{ desc: string; fn: () => boolean }> = [
+    {
+      desc: 'Recall Yelahanka when asked what locations do you offer',
+      fn: () => {
+        const e = new ScriptEngine();
+        e.setStep(ScriptStep.CONFIRM_INTEREST);
+        e.getNextScriptLine('3 BHK in Yelahanka');
+        e.getNextScriptLine('1500 sq ft');
+        const r = e.getNextScriptLine('what locations do you offer?');
+        return r.response.includes('You mentioned Yelahanka earlier') && !/Which location do you prefer/i.test(r.response);
+      },
+    },
+    {
+      desc: 'Recall budget on I already told you budget',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q1_PROPERTY_TYPE);
+        e.getNextScriptLine('Apartment 2 BHK 1200 sq ft under 2 Cr');
+        const r = e.getNextScriptLine('I already told you budget');
+        return r.response.includes("You're right, you mentioned") && r.response.includes('2 Crore');
+      },
+    },
+    {
+      desc: 'Recall change-to HSR preserves HSR in closing summary',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q6_LOCATION);
+        e.getNextScriptLine('Whitefield');
+        e.getNextScriptLine('Change it to HSR');
+        return e.getClosingSummary().includes('HSR') && !e.getClosingSummary().includes('Whitefield');
+      },
+    },
+    {
+      desc: 'Recall Same as before restores previous budget',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q5_BUDGET);
+        e.getNextScriptLine('2 Cr');
+        e.getNextScriptLine('Change it to 1.5 Cr');
+        e.setStep(ScriptStep.Q5_BUDGET);
+        const r = e.getNextScriptLine('Same as before');
+        return e.getData().budget === '2 Crore' && r.step !== ScriptStep.Q5_BUDGET;
+      },
+    },
+    {
+      desc: 'Recall What about that resolves lastMentionedSlot Thanisandra',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q6_LOCATION);
+        e.getNextScriptLine('Thanisandra');
+        const r = e.getNextScriptLine('What about that?');
+        return r.response.includes('Thanisandra');
+      },
+    },
+    {
+      desc: 'Recall I already told you location',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q6_LOCATION);
+        e.getNextScriptLine('Hebbal');
+        const r = e.getNextScriptLine('I already told you location');
+        return r.response.includes('Hebbal');
+      },
+    },
+    {
+      desc: 'Recall as I said earlier size',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q3_SIZE);
+        e.getNextScriptLine('1800 sq ft');
+        const r = e.getNextScriptLine('as I said earlier size');
+        return r.response.includes('1800 sq ft');
+      },
+    },
+    {
+      desc: 'Summary uses latest overwritten slots, not old ones',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q5_BUDGET);
+        e.getNextScriptLine('2 Cr');
+        e.getNextScriptLine('Change it to 1.5 Cr');
+        return e.getClosingSummary().includes('1.5 Crore') && !e.getClosingSummary().includes('2 Crore');
+      },
+    },
+  ];
+  for (const c of recallCases) {
+    cases.push({
+      id: nextId++,
+      category: '8. Permanent Live-Call Regression',
+      run: () => (c.fn() ? { pass: true } : { pass: false, reason: c.desc }),
+    });
+  }
+
+  // 5 3-way & cutoff cases
+  const threeWayCases: Array<{ desc: string; fn: () => boolean }> = [
+    {
+      desc: '3 way -> Did you mean 3 BHK, no 3-way option',
+      fn: () => {
+        const e = new ScriptEngine();
+        e.setStep(ScriptStep.CONFIRM_INTEREST);
+        const g = e.checkHardGuardrails('i am looking for a 3 way');
+        return !!g && /did you mean 3 bhk/i.test(g.response) && !/3-way option/i.test(g.response);
+      },
+    },
+    {
+      desc: '2 way -> Did you mean 2 BHK, no 2-way option',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q2_BEDROOMS);
+        const r = e.getNextScriptLine('2 way');
+        return /did you mean 2 bhk/i.test(r.response) && !/2-way option/i.test(r.response);
+      },
+    },
+    {
+      desc: '3 way leaves bedrooms and propertyType EMPTY',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q1_PROPERTY_TYPE);
+        e.getNextScriptLine('3 way');
+        return e.getData().bedrooms === null && e.getData().propertyType === null;
+      },
+    },
+    {
+      desc: '3 weigh STT variant asks Did you mean 3 BHK',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q1_PROPERTY_TYPE);
+        const r = e.getNextScriptLine('3 weigh');
+        return /did you mean 3 bhk/i.test(r.response) && e.getData().bedrooms === null;
+      },
+    },
+    {
+      desc: 'Cutoff "I a" and "3-way option" stripped by sanitizeBeforeTts',
+      fn: () => {
+        const s1 = sanitizeBeforeTts("Got it, I'll note that you're looking for a 3-way option. I a");
+        const s2 = sanitizeBeforeTts('Hi a');
+        return s1 === 'Sorry, could you say that again?' && s2 === 'Sorry, could you say that again?';
+      },
+    },
+  ];
+  for (const c of threeWayCases) {
+    cases.push({
+      id: nextId++,
+      category: '8. Permanent Live-Call Regression',
+      run: () => (c.fn() ? { pass: true } : { pass: false, reason: c.desc }),
+    });
+  }
+
+  // 5 DONT_KNOW & bench ke & greeting cases
+  const dkCases: Array<{ desc: string; fn: () => boolean }> = [
+    {
+      desc: 'DONT_KNOW 1st time on Q1 uses examples without repeating Q1 verbatim',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q1_PROPERTY_TYPE);
+        const r = e.checkHardGuardrails('not sure');
+        return !!r && r.response.includes('apartment is a flat') && !r.response.includes('Are you looking for an apartment, plot or villas?');
+      },
+    },
+    {
+      desc: 'DONT_KNOW 2nd time on Q1 marks Undecided and advances',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q1_PROPERTY_TYPE);
+        e.checkHardGuardrails('not sure');
+        const r2 = e.checkHardGuardrails('not sure');
+        return !!r2 && r2.response.includes('mark that as undecided') && r2.step !== ScriptStep.Q1_PROPERTY_TYPE;
+      },
+    },
+    {
+      desc: 'DONT_KNOW 3rd time never asks Q1 again',
+      fn: () => {
+        const e = advanceTo(ScriptStep.Q1_PROPERTY_TYPE);
+        e.checkHardGuardrails('not sure');
+        e.checkHardGuardrails('not sure');
+        const r3 = e.checkHardGuardrails('not sure');
+        return !!r3 && r3.step !== ScriptStep.Q1_PROPERTY_TYPE && !r3.response.includes('Are you looking for an apartment, plot or villas?');
+      },
+    },
+    {
+      desc: '3 bench ke yelahanka -> BHK=3, Location=Yelahanka, Purpose=null, no for investment',
+      fn: () => {
+        const e = new ScriptEngine();
+        e.setStep(ScriptStep.CONFIRM_INTEREST);
+        const r = e.getNextScriptLine('yes i am looking for a 3 bench ke yelahanka');
+        const d = e.getData();
+        return d.bedrooms === '3 BHK' && (d.preferredLocation || '').includes('Yelahanka') && d.purpose === null && !/for investment/i.test(r.response);
+      },
+    },
+    {
+      desc: 'Exact greeting matches verbatim without tod or Property Advisor',
+      fn: () => {
+        return getScriptGreeting() === 'Hi, I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?';
+      },
+    },
+  ];
+  for (const c of dkCases) {
+    cases.push({
+      id: nextId++,
+      category: '8. Permanent Live-Call Regression',
+      run: () => (c.fn() ? { pass: true } : { pass: false, reason: c.desc }),
+    });
+  }
+}
+
 // === AUTO-GENERATED FAILURES ===
 // Auto-captured from Call #902 (PARROT_PROFANITY): "1.2 CM bro are you fucking mad"
 // Auto-captured from Call #902 (ANGER_IGNORED): "1.2 CM bro are you fucking mad"

@@ -512,9 +512,7 @@ class MulawLruCache {
 export const telephonyLruCache = new MulawLruCache(500);
 
 export const TOP_25_PHRASES = [
-  "Hi, good morning! I'm Nisha Prasad, Property Advisor. Just wanted to know, are you currently looking for any investment options in Real Estate?",
-  "Hi, good afternoon! I'm Nisha Prasad, Property Advisor. Just wanted to know, are you currently looking for any investment options in Real Estate?",
-  "Hi, good evening! I'm Nisha Prasad, Property Advisor. Just wanted to know, are you currently looking for any investment options in Real Estate?",
+  "Hi, I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?",
   "Great to connect with you, Eric! I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?",
   "That's wonderful! Are you looking for an apartment, plot or villas?",
   "Are you looking for an apartment, plot or villas?",
@@ -563,7 +561,7 @@ export const TOP_25_PHRASES = [
   "Could you tell me if you prefer an apartment, plot, or villa?",
   "How many bedrooms would you prefer, such as 2 BHK or 3 BHK?",
   "What approximate square feet size are you looking for?",
-  "Would that be for your self use, or for investment?",
+  "Would that be for your self use, or for investing?",
   "Could you share your approximate budget range?",
   "Which location or area in Bangalore do you prefer?",
   "Would you prefer ready to move in, or under construction?",

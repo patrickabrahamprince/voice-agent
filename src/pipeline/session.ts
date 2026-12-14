@@ -19,10 +19,11 @@ export function sanitizeBeforeTts(rawText: string): string {
     console.warn('[TTS Guard] Blocked profanity/parrot response before TTS.');
     return 'Sorry, let me confirm that again.';
   }
-  // Strip any hallucinated "X-way option" phrases
+  // Strip any hallucinated option or banned generic phrases
   text = text
     .replace(/I(?:'ll| will) note that you(?:'re| are) looking for a \d+[-\s]*(?:way|ways)[^.!?]*[.!?]?/gi, '')
-    .replace(/\b\d+[-\s]*(?:way|ways)\s*option\b/gi, '')
+    .replace(/\b\d+[-\s]*(?:way|ways)\s*opt(?:ion)?\b/gi, '')
+    .replace(/\b(?:open on purpose|noted on timeline|flexible on status)\b/gi, 'Got it')
     .replace(/\s{2,}/g, ' ')
     .trim();
 
