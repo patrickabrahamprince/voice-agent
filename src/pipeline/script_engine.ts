@@ -834,8 +834,8 @@ export class ScriptEngine {
     const budget = clean(slots.budget);
     if ((!this.data.budget || allowOverwrite) && budget && budget.length <= 30) {
       const normB = normalizeBudgetSpeech(budget);
-      const crM = normB.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*crore/i) || normB.match(/(\d+(?:\.\d+)?)\s*crore/i);
-      const lkM = normB.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*lakh/i) || normB.match(/(\d+(?:\.\d+)?)\s*lakh/i);
+      const crM = normB.match(/(\d+(?:\.\d+)?)\s*(?:cr|crore|crores)?\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*crore/i) || normB.match(/(\d+(?:\.\d+)?)\s*crore/i);
+      const lkM = normB.match(/(\d+(?:\.\d+)?)\s*(?:l|lakh|lakhs|lac|lacs)?\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*lakh/i) || normB.match(/(\d+(?:\.\d+)?)\s*lakh/i);
       if (crM) {
         this.data.budget = crM[2] ? `${crM[1]} to ${crM[2]} Crore` : `${crM[1]} Crore`;
         updatedFields.push('budget');

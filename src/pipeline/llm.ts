@@ -453,7 +453,7 @@ Return strict JSON ONLY:
             {
               role: 'system',
               content:
-                'Summarize this real estate qualification call with executive Nisha Prasad for client Eric Dsouza in 1-2 concise sentences. Focus on property type (apartment/plot/villa), bedrooms, size, purpose, budget, location, construction status, timeline, and best time to reach.',
+                'Summarize this real estate qualification call with executive Nisha Prasad in 1-2 concise sentences. Focus on property type (apartment/plot/villa), bedrooms, size, purpose, budget, location, construction status, timeline, and best time to reach. Never invent or mention any customer name like Eric Dsouza.',
             },
             { role: 'user', content: `Call transcript:\n${transcript}` },
           ],
@@ -467,7 +467,7 @@ Return strict JSON ONLY:
       }
     }
 
-    return 'Real estate investment inquiry with executive Nisha Prasad for Eric Dsouza.';
+    return 'Real estate investment inquiry with executive Nisha Prasad.';
   }
 
   /**

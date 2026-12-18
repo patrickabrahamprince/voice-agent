@@ -128,14 +128,17 @@ export function normalizeRealEstateText(text: string): string {
   // -> "square feet"
   normalized = normalized.replace(/\b(?:sq\.?\s*ft\.?|sqft)\b/gi, 'square feet');
 
-  // 7. Time Normalization: (e.g., "11 AM", "4 PM") -> "11 A M", "4 P M"
+  // 7. Time Normalization: (e.g., "11:30 AM" -> "11 30 A M", "11 AM" -> "11 A M", "4 PM" -> "4 P M")
   normalized = normalized
+    .replace(/\b(\d{1,2}):00\s*(AM|PM)\b/gi, (_, h, mer) => `${h} ${mer.toUpperCase() === 'AM' ? 'A M' : 'P M'}`)
+    .replace(/\b(\d{1,2}):(\d{2})\s*(AM|PM)?\b/gi, (_, h, m, mer) => `${h} ${m}${mer ? (mer.toUpperCase() === 'AM' ? ' A M' : ' P M') : ''}`)
     .replace(/\b(\d+)\s*AM\b/gi, '$1 A M')
     .replace(/\b(\d+)\s*PM\b/gi, '$1 P M');
 
-  // 8. Clean trailing symbols and multiple punctuations for natural voice cadence
+  // 8. Clean trailing symbols and multiple punctuations for natural voice cadence (preserve colons only if already handled)
   normalized = normalized
-    .replace(/[;:]+/g, ',')
+    .replace(/[;]+/g, ',')
+    .replace(/(?<!\d):+|:(?!\d)/g, ',')
     .replace(/\.{2,}/g, '.')
     .replace(/!{2,}/g, '!')
     .replace(/\?{2,}/g, '?')
