@@ -771,14 +771,14 @@ export async function synthesizeTelephonyMulaw(
 /**
  * Transcribes audio buffer using Sarvam AI Saaras v3 STT.
  */
-export async function transcribeAudioSarvam(wavBuffer: Buffer): Promise<string> {
+export async function transcribeAudioSarvam(wavBuffer: Buffer, languageCode: string = 'en-IN'): Promise<string> {
   const sarvamKey = process.env.SARVAM_API_KEY;
   if (sarvamCircuitBreaker.isExhausted || !sarvamKey || sarvamKey === 'your_sarvam_api_key_here') return '';
   try {
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(wavBuffer)], { type: 'audio/wav' }), 'telephony.wav');
     form.append('model', 'saaras:v3');
-    form.append('language_code', 'unknown');
+    form.append('language_code', languageCode);
 
     const res = await fetch('https://api.sarvam.ai/speech-to-text', {
       method: 'POST',
@@ -840,13 +840,13 @@ const WHISPER_ARTIFACTS = new Set([
  * PRIORITY 1: Sarvam AI Saaras v3 STT (India's premier real-estate voice recognition).
  * PRIORITY 2: Groq whisper-large-v3-turbo (only used if Sarvam throws connection error or is exhausted).
  */
-export async function transcribeAudioTelephony(wavBuffer: Buffer): Promise<string> {
+export async function transcribeAudioTelephony(wavBuffer: Buffer, languageCode: string = 'en-IN'): Promise<string> {
   // 1. PRIMARY: Sarvam AI Saaras v3
   const sarvamKey = process.env.SARVAM_API_KEY;
   if (!sarvamCircuitBreaker.isExhausted && sarvamKey && sarvamKey !== 'your_sarvam_api_key_here') {
     try {
       const t0 = Date.now();
-      const transcript = await transcribeAudioSarvam(wavBuffer);
+      const transcript = await transcribeAudioSarvam(wavBuffer, languageCode);
       if (transcript && transcript.trim().length > 0 && !WHISPER_ARTIFACTS.has(transcript.toLowerCase())) {
         console.log(`[Sarvam Saaras v3 STT Priority] Transcribed in ${Date.now() - t0}ms: "${transcript}"`);
         return transcript.trim();

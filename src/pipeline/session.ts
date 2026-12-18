@@ -562,7 +562,8 @@ export class VoiceSession {
     this.isProcessingSTT = true;
     try {
       const wav = mulawToWav(fullAudio);
-      const rawTranscript = await transcribeAudioTelephony(wav);
+      const sttLang = this.currentLanguage === 'hi' ? 'hi-IN' : 'en-IN';
+      const rawTranscript = await transcribeAudioTelephony(wav, sttLang);
       const transcript = (rawTranscript || '').trim();
 
       if (!transcript || transcript.length < 2) {
@@ -609,7 +610,7 @@ export class VoiceSession {
             console.log(`[TurnDetector Safety Timer] Processing stalled utterance: "${utterance}"`);
             await this.processCallerUtterance(utterance);
           }
-        }, 850);
+        }, 700);
 
         return;
       }
@@ -681,9 +682,9 @@ export class VoiceSession {
         this.silenceTimer = null;
       }
 
-      // Conversational silence debounce: 600-750ms so caller finishes complete thoughts without mid-breath cutoffs
+      // Conversational silence debounce: 500-650ms so caller finishes complete thoughts without sluggish gaps
       const currentSpeechDuration = this.inboundMulawChunks.length / 8000;
-      const debounceMs = currentSpeechDuration > 1.2 ? 750 : (currentSpeechDuration > 0.5 ? 650 : 600);
+      const debounceMs = currentSpeechDuration > 1.2 ? 650 : (currentSpeechDuration > 0.5 ? 550 : 500);
 
       this.silenceTimer = setTimeout(async () => {
         if (this.isAgentSpeaking || this.isSynthesizingSpeech) {
@@ -1015,13 +1016,20 @@ export class VoiceSession {
           if (!/\b(self\s*use|to\s*live|living|family|parents)\b/i.test(cleanedText)) {
             safeReply = safeReply.replace(/\s*(?:for\s+)?self\s*use/gi, '');
           }
-          safeReply = safeReply.replace(/\s+([.,!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+          safeReply = safeReply
+            .replace(/\b(?:for|to|with|in|on|at|of)\s+(?:your|the|a|an)\s*\.?$/i, '.')
+            .replace(/\s+([.,!?])/g, '$1')
+            .replace(/\.\.+/g, '.')
+            .replace(/\s{2,}/g, ' ')
+            .trim();
+          if (safeReply === '.') safeReply = '';
 
+          const nextPrompt = this.scriptEngine.getRepeatPromptForCurrentStep();
           const finalResp = applied.nextStep === ScriptStep.COMPLETED
             ? this.scriptEngine.getClosingSummary()
             : (safeReply
-                ? `${safeReply} ${this.scriptEngine.getRepeatPromptForCurrentStep()}`
-                : this.scriptEngine.getRepeatPromptForCurrentStep());
+                ? `${safeReply} ${nextPrompt}`
+                : nextPrompt);
           this.scriptEngine.recordMemoryTurn(cleanedText, finalResp, beforeSnap, applied.nextStep);
 
           this.conversationHistory.push({ role: 'user', content: cleanedText });

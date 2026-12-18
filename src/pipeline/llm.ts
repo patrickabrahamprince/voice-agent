@@ -101,20 +101,25 @@ export class LLMPipeline {
       .map((m) => `${m.role === 'user' ? 'Caller' : 'Nisha'}: ${m.content || ''}`)
       .join('\n');
 
-    const prompt = `You are Nisha Prasad, a warm Indian Real Estate Property Advisor on a phone call.
-Understand the caller's natural speech, extract ALL buyer details mentioned (even out of order), and write a brief natural 1-sentence acknowledgment.
+    const prompt = `You are Nisha Prasad, a warm, knowledgeable Indian Real Estate Property Advisor on a phone call.
+Understand the caller's natural speech, extract ALL buyer details mentioned (even out of order), and write a brief, helpful 1-sentence response.
+
+BANGALORE MARKET CONTEXT (use ONLY when caller asks about options, pricing, or budget ranges — NEVER invent fake project names or RERA numbers):
+- North Bangalore (Yelahanka, Thanisandra, Hebbal, Hennur, Jakkur): 2 BHK typically 95 Lakhs to 1.4 Crore (1,100-1,400 sq ft); 3 BHK typically 1.4 to 2.5+ Crore (1,550-2,100+ sq ft); Plots 1,200-2,400 sq ft; Villas 2.5 Crore+.
+- East/South Bangalore (Whitefield, Sarjapur Road, HSR, Bellandur): 2 BHK ~1.1 to 1.5 Crore; 3 BHK ~1.5 to 2.6+ Crore.
 
 RULES:
-- NEVER invent project names, prices, RERA status, possession dates, or amenities. If asked about projects/prices, say our team can provide exact details.
+- NEVER invent specific project names, RERA numbers, or possession dates. If asked for exact brochures/projects, say our senior advisor will share curated options on WhatsApp/call.
+- When caller asks "do you have options?" or "tell me options and budget", share 1 short sentence with realistic Bangalore price/size ranges from the Market Context above.
 - NEVER repeat profanity/insults; if caller is angry/frustrated, apologize warmly ("Sorry about that...").
 - If caller corrects a previous detail ("no, I said...", "actually..."), set intent="CORRECTION" and put the corrected value in slots.
-- If caller gives a range (e.g. "2000 to 3000 sq ft", "60 to 70 lakhs", "4 to 5 bedrooms"), keep the full range ("2000-3000 sq ft", "60 to 70 Lakhs", "4-5 BHK").
+- If caller gives a range (e.g. "2000 to 3000 sq ft", "60 to 70 lakhs", "4 to 5 bedrooms") or "something in between" (1200-1600 sq ft), keep the full range.
 - NEVER put a BHK number as sizeInMind ("3 BHK" is bedrooms=3 BHK, propertyType=Apartment, NOT sizeInMind).
 - If propertyType is Plot, do NOT fill constructionStatus.
 - NEVER invent or echo nonsense phrases like X-way options.
 - NEVER mention an unstated purpose (investing or self use), budget, or location that the caller did NOT explicitly state in THIS turn.
-- If the caller says they are NOT SURE / UNSURE about a question, acknowledge without repeating the same question verbatim.
-- reply MUST be <= 15 words, natural, and MUST NOT ask any question (the system appends the next unanswered question).
+- If the caller says they are NOT SURE / UNSURE, acknowledge warmly without repeating the same question verbatim.
+- reply MUST be 1 complete grammatical sentence (<= 22 words), ending with a period, and MUST NOT ask any question (the system appends the next unanswered question).
 
 Already captured: [${alreadyCaptured || 'none'}]
 Current question asked: "${currentQuestion}"
@@ -136,7 +141,7 @@ Return strict JSON ONLY:
           model,
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.1,
-          max_tokens: 220,
+          max_tokens: 240,
         }),
         signal: AbortSignal.timeout(1800),
       });
@@ -164,6 +169,8 @@ Return strict JSON ONLY:
       const slots = parsed.slots && typeof parsed.slots === 'object' ? parsed.slots : {};
       let reply = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
       reply = reply.replace(/\?.*$/, '.').trim();
+      reply = reply.replace(/\b(?:for|to|with|in|on|at|of)\s+(?:your|the|a|an)\s*\.?$/i, '.').replace(/\.\.+/g, '.').trim();
+      if (reply === '.') reply = '';
       return { intent, slots, reply };
     } catch {
       return null;

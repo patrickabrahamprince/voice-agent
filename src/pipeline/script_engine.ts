@@ -399,6 +399,7 @@ export function repairRealEstateStt(rawText: string): string {
     (_m, prefix: string, numRaw: string) => `${prefix}${WORD_TO_DIGIT[numRaw.toLowerCase()] || numRaw} crore`
   );
   text = text.replace(/\bwhite\s+field\b/gi, 'Whitefield');
+  text = text.replace(/\b(?:tu|two|to)\s+yaar\b/gi, '2 crore');
   text = text.replace(/\bbanglore\b/gi, 'Bangalore');
 
   return text;
@@ -870,12 +871,11 @@ export class ScriptEngine {
       updatedFields.push('bestTimeToReach');
     }
 
-    if (this.currentStep === ScriptStep.CONFIRM_INTEREST && updatedFields.length > 0) {
-      this.data.isLooking = true;
-    }
-
     if (rawUtterance) {
-      if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind && /\b(whatever(?:\s+(?:comes|fits|works))?|jo bhi aaye|anything is fine|any size)\b/i.test(rawUtterance)) {
+      if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind && /\b(something\s+in\s+between|in\s+between|middle|mid\s*range)\b/i.test(rawUtterance)) {
+        this.data.sizeInMind = '1200-1600 sq ft';
+        updatedFields.push('sizeInMind');
+      } else if (this.currentStep === ScriptStep.Q3_SIZE && !this.data.sizeInMind && /\b(whatever(?:\s+(?:comes|fits|works))?|jo bhi aaye|anything is fine|any size)\b/i.test(rawUtterance)) {
         this.data.sizeInMind = 'Flexible';
         updatedFields.push('sizeInMind');
       } else if (this.currentStep === ScriptStep.Q5_BUDGET && !this.data.budget && /\b(whatever\s*budget|any budget|no budget|flexible)\b/i.test(rawUtterance)) {
@@ -887,7 +887,18 @@ export class ScriptEngine {
       }
     }
 
-    if (updatedFields.length > 0 && this.currentStep >= ScriptStep.CONFIRM_INTEREST && this.currentStep < ScriptStep.COMPLETED) {
+    const isAffirmativeInterest =
+      !!rawUtterance &&
+      /\b(yes|yeah|yep|yup|sure|i am|i'm looking|looking|interested|haan|ha|ji|definitely|of course|ok|okay|tell me|go ahead)\b/i.test(rawUtterance) &&
+      !/^\s*(no|nope|nah|not interested|not looking)\b/i.test(rawUtterance);
+
+    if (
+      (this.currentStep === ScriptStep.GREETING || this.currentStep === ScriptStep.CONFIRM_INTEREST) &&
+      (updatedFields.length > 0 || isAffirmativeInterest)
+    ) {
+      this.data.isLooking = true;
+      this.currentStep = this.getNextUnansweredStep();
+    } else if (updatedFields.length > 0 && this.currentStep >= ScriptStep.CONFIRM_INTEREST && this.currentStep < ScriptStep.COMPLETED) {
       this.currentStep = this.getNextUnansweredStep();
     }
 
@@ -975,7 +986,7 @@ export class ScriptEngine {
       case ScriptStep.GREETING:
         return getScriptGreeting(this.data.clientName);
       case ScriptStep.CONFIRM_INTEREST:
-        return 'I am Nisha Prasad, just wanted to know are you currently looking for any investment options in Real Estate?';
+        return 'Are you currently looking for any investment options in Real Estate?';
       case ScriptStep.Q1_PROPERTY_TYPE:
         return 'Are you looking for an apartment, plot or villas?';
       case ScriptStep.Q2_BEDROOMS:
