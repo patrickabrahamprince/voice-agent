@@ -340,8 +340,9 @@ export function repairRealEstateStt(rawText: string): string {
   if (!rawText) return '';
   let text = normalizeBudgetSpeech(rawText);
 
-  // 1. "nothing and mine" / "nothing in mine" / "no thing in mind" -> "nothing in mind"
-  text = text.replace(/\b(nothing|no\s*thing)\s+(and|in|on)\s+(mine|mind)\b/gi, 'nothing in mind');
+  // 1. "nothing and mine" / "nothing in mine" / "no thing in mind" -> "nothing in mind", "size in money" -> "size in mind"
+  text = text.replace(/\b(nothing|no\s*thing)\s+(and|in|on)\s+(mine|mind|money)\b/gi, 'nothing in mind');
+  text = text.replace(/\bsize\s+in\s+(?:money|mine)\b/gi, 'size in mind');
 
   // 1b. Phonetic "blot" -> "plot", and merged "2 cr23 crore" -> "2 to 3 crore"
   text = text.replace(/\b(blot|plott)\b/gi, 'plot');
@@ -671,7 +672,12 @@ export class ScriptEngine {
           ? `${locInfo.canonical}, ${locInfo.zone}`
           : locInfo.canonical;
         count++;
-      } else if (locMatch && locMatch[1] && !/^(apartment|flat|villa|plot|real estate|mind|size|investment)$/i.test(locMatch[1].trim())) {
+      } else if (
+        this.currentStep === ScriptStep.Q6_LOCATION &&
+        locMatch &&
+        locMatch[1] &&
+        !/^(apartment|flat|villa|plot|real estate|mind|money|mine|size|investment|general|between|total|cash|hand|touch|future|time|budget|area|self use)$/i.test(locMatch[1].trim())
+      ) {
         this.data.preferredLocation = locMatch[1].trim();
         count++;
       }
@@ -811,7 +817,8 @@ export class ScriptEngine {
     }
 
     const purpose = clean(slots.purpose);
-    if ((!this.data.purpose || allowOverwrite) && purpose) {
+    const hasExplicitPurposeWord = !rawUtterance || /\b(self|live|living|stay|family|parent|own|invest|investment|rental|rent|both)\b/i.test(rawUtterance);
+    if ((!this.data.purpose || allowOverwrite) && purpose && hasExplicitPurposeWord) {
       if (/both/i.test(purpose)) {
         this.data.purpose = 'Both';
         updatedFields.push('purpose');
@@ -841,8 +848,13 @@ export class ScriptEngine {
     const loc = clean(slots.preferredLocation);
     if ((!this.data.preferredLocation || allowOverwrite) && loc && loc.length <= 40) {
       const locInfo = normalizeLocation(repairRealEstateStt(loc));
-      this.data.preferredLocation = locInfo.canonical || loc;
-      updatedFields.push('preferredLocation');
+      if (locInfo.canonical) {
+        this.data.preferredLocation = locInfo.canonical;
+        updatedFields.push('preferredLocation');
+      } else if (/\b(flexible|anywhere|any\s*location|no\s*preference)\b/i.test(loc)) {
+        this.data.preferredLocation = 'Flexible';
+        updatedFields.push('preferredLocation');
+      }
     }
 
     const status = clean(slots.constructionStatus);
@@ -914,7 +926,7 @@ export class ScriptEngine {
       this.data.propertyType ? this.data.propertyType : null,
       this.data.bedrooms ? this.data.bedrooms : null,
       this.data.sizeInMind ? this.data.sizeInMind.replace('-', ' to ') : null,
-      this.data.budget ? `budget ${this.data.budget.replace('-', ' to ')}` : null,
+      this.data.budget ? `budget ${this.data.budget.replace('-', ' to ').replace(/(\d)\s*cr\b/gi, '$1 Crore')}` : null,
       this.data.preferredLocation ? this.data.preferredLocation : null,
       this.data.bookingTimeline ? `looking ${this.data.bookingTimeline}` : null,
     ].filter(Boolean);
@@ -2305,7 +2317,7 @@ export class ScriptEngine {
         this.data.propertyType ? this.data.propertyType : null,
         this.data.bedrooms ? this.data.bedrooms : null,
         this.data.sizeInMind ? this.data.sizeInMind.replace('-', ' to ') : null,
-        this.data.budget ? `budget ${this.data.budget.replace('-', ' to ')}` : null,
+        this.data.budget ? `budget ${this.data.budget.replace('-', ' to ').replace(/(\d)\s*cr\b/gi, '$1 Crore')}` : null,
         this.data.preferredLocation ? this.data.preferredLocation : null,
         this.data.bookingTimeline ? `looking ${this.data.bookingTimeline}` : null,
       ].filter(Boolean);
