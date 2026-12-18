@@ -878,8 +878,10 @@ export class ScriptEngine {
     }
 
     const bestTime = clean(slots.bestTimeToReach);
-    if ((!this.data.bestTimeToReach || allowOverwrite) && bestTime && bestTime.length <= 35) {
-      this.data.bestTimeToReach = bestTime;
+    const rawTimeMatch = rawUtterance?.match(/\b(?:(?:by|at|around|after|before)\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)|tomorrow(?:\s+(?:morning|afternoon|evening))?|today(?:\s+(?:morning|afternoon|evening))?|(?:this\s+)?(?:morning|afternoon|evening)|anytime)\b/i);
+    const resolvedBestTime = bestTime || (this.currentStep === ScriptStep.BEST_TIME_TO_REACH && rawTimeMatch ? rawTimeMatch[0].trim() : '');
+    if ((!this.data.bestTimeToReach || allowOverwrite) && resolvedBestTime && resolvedBestTime.length <= 35) {
+      this.data.bestTimeToReach = resolvedBestTime;
       updatedFields.push('bestTimeToReach');
     }
 
@@ -931,7 +933,11 @@ export class ScriptEngine {
       this.data.bookingTimeline ? `looking ${this.data.bookingTimeline}` : null,
     ].filter(Boolean);
     const confirmSummary = summaryParts.length > 0 ? ` Just to confirm - ${summaryParts.join(', ')}.` : '';
-    return `Perfect! We will reach out to you then.${confirmSummary} Thank you so much, and have a wonderful day! Goodbye.`;
+    const rawTime = (this.data.bestTimeToReach || '').trim();
+    const reachPhrase = rawTime
+      ? (/^(?:by|at|around|after|before|in|on|tomorrow|today|anytime)\b/i.test(rawTime) ? rawTime : `at ${rawTime}`)
+      : 'then';
+    return `Perfect! We will reach out to you ${reachPhrase}.${confirmSummary} Thank you so much, and have a wonderful day! Goodbye.`;
   }
 
   /**
