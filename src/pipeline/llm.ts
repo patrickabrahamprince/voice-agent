@@ -119,7 +119,8 @@ RULES:
 - NEVER invent or echo nonsense phrases like X-way options.
 - NEVER mention an unstated purpose (investing or self use), budget, or location (such as "North Bangalore") that the caller did NOT explicitly state or that is not in Already captured. Say "in Bangalore" if no specific area was given.
 - If the caller says they are NOT SURE / UNSURE, acknowledge warmly without repeating the same question verbatim.
-- reply MUST be 1 complete grammatical sentence (<= 22 words), ending with a period, and MUST NOT ask any question (the system appends the next unanswered question).
+- Acknowledge ONLY the new detail the caller JUST gave in THIS turn in 4 to 10 words (e.g. "Within a month, got it." or "Sarjapur Road, great choice."). NEVER re-list or repeat previously captured details from "Already captured" on every turn.
+- reply MUST be 1 short, complete grammatical sentence (<= 15 words), ending with a period, and MUST NOT ask any question (the system appends the next unanswered question).
 
 Already captured: [${alreadyCaptured || 'none'}]
 Current question asked: "${currentQuestion}"
